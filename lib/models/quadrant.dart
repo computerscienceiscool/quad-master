@@ -19,7 +19,7 @@ class Quadrant {
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
-        'color': color.toARGB32(),
+        'color': ColorUtils.toArgb32(color),
       };
 
   /// Create from JSON

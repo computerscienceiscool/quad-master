@@ -99,7 +99,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
-                initialValue: selectedQuadrantId,
+                // ignore: deprecated_member_use
+                value: selectedQuadrantId,
                 decoration: const InputDecoration(
                   labelText: 'Quadrant',
                   border: OutlineInputBorder(),
@@ -129,7 +130,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<TaskFrequency>(
-                initialValue: selectedFrequency,
+                // ignore: deprecated_member_use
+                value: selectedFrequency,
                 decoration: const InputDecoration(
                   labelText: 'Frequency',
                   border: OutlineInputBorder(),

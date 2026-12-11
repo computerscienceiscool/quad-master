@@ -227,7 +227,8 @@ class TemplatesScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
-                initialValue: selectedQuadrantId,
+                // ignore: deprecated_member_use
+                value: selectedQuadrantId,
                 decoration: const InputDecoration(labelText: 'Quadrant'),
                 items: appState.board!.quadrants
                     .map((q) => DropdownMenuItem(
@@ -243,7 +244,8 @@ class TemplatesScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<TaskFrequency>(
-                initialValue: selectedFrequency,
+                // ignore: deprecated_member_use
+                value: selectedFrequency,
                 decoration: const InputDecoration(labelText: 'Frequency'),
                 items: const [
                   DropdownMenuItem(

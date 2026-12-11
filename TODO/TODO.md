@@ -3,6 +3,7 @@
 ## Bugs
 
 ### High Priority
+048 ALL: App does not compile on installed Flutter 3.27 - Color.toARGB32 (quadrant.dart:22) and DropdownButtonFormField.initialValue (home_screen.dart:102,132, templates_screen.dart:230,246) only exist in newer SDKs
 017 ALL: Array index access without bounds check in home_screen.dart (lines 218, 228, 245, 255)
 018 ALL: board.quadrants.first accessed without empty check in home_screen.dart (line 80)
 019 ALL: Array index access without validation in templates_screen.dart (line 138)

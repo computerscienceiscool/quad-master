@@ -24,6 +24,17 @@ class ColorUtils {
     return luminance > 0.5 ? Colors.black : Colors.white;
   }
 
+  /// Convert a color to a 32-bit ARGB integer for storage.
+  /// Built from the component accessors so it works across Flutter versions
+  /// (Color.value is deprecated and Color.toARGB32 needs a newer SDK).
+  static int toArgb32(Color color) {
+    int channel(double component) => (component * 255.0).round() & 0xff;
+    return channel(color.a) << 24 |
+        channel(color.r) << 16 |
+        channel(color.g) << 8 |
+        channel(color.b);
+  }
+
   /// Check if a color is considered "light"
   static bool isLight(Color color) {
     return getLuminance(color) > 0.5;
