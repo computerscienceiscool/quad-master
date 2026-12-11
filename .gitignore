@@ -1,2 +1,23 @@
 Dev/
 TODO.d
+
+# Flutter and Dart tooling
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+
+# IDE files
+*.iml
+.idea/
+.vscode/
+
+# Claude Code local settings
+.claude/
+
+# OS files
+.DS_Store
+Thumbs.db

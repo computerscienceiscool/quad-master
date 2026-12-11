@@ -19,7 +19,7 @@ dependencies:
   
   # New dependencies for enhancements
   flutter_slidable: ^3.0.0        # Swipe actions
-  home_widget: ^0.4.0              # Home screen widgets (iOS/Android)
+  home_widget: ^0.9.2              # Home screen widgets (iOS/Android)
   quick_actions: ^1.0.0            # App icon shortcuts
 
 dev_dependencies:
