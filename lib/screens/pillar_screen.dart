@@ -10,6 +10,7 @@ import '../models/task.dart';
 import '../models/task_template.dart';
 import '../widgets/task_item.dart';
 import '../widgets/add_task_field.dart';
+import '../widgets/focusable_tap_target.dart';
 import '../widgets/undo_toast.dart';
 
 class PillarScreen extends StatefulWidget {
@@ -132,12 +133,15 @@ class _PillarScreenState extends State<PillarScreen> {
               // Footer toggle, hidden while the keyboard is up so the list
               // keeps some room.
               if (!keyboardOpen)
-                GestureDetector(
+                FocusableTapTarget(
                   onTap: () => setState(() {
                     _currentView = _currentView == TaskFrequency.daily
                         ? TaskFrequency.weekly
                         : TaskFrequency.daily;
                   }),
+                  focusDecoration: BoxDecoration(
+                    border: Border.all(color: quadrant.textColor, width: 2),
+                  ),
                   child: Container(
                     color: Color.lerp(quadrant.color, Colors.black, 0.2),
                     padding: EdgeInsets.only(
@@ -432,31 +436,37 @@ class _PillarScreenState extends State<PillarScreen> {
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Edit Task'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: 'Task name',
+      builder: (context) {
+        void save() {
+          if (controller.text.trim().isNotEmpty) {
+            appState.updateTask(task.id, name: controller.text.trim());
+          }
+          Navigator.pop(context);
+        }
+
+        return AlertDialog(
+          title: const Text('Edit Task'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: 'Task name',
+            ),
+            // Enter saves, like the Save button.
+            onSubmitted: (_) => save(),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () {
-              if (controller.text.trim().isNotEmpty) {
-                appState.updateTask(task.id, name: controller.text.trim());
-              }
-              Navigator.pop(context);
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: save,
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
     );
   }
 

@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'focusable_tap_target.dart';
+
 class CenterCircle extends StatelessWidget {
   final VoidCallback onDailyTap;
   final VoidCallback onWeeklyTap;
@@ -73,8 +75,14 @@ class CenterCircle extends StatelessWidget {
               children: [
                 // Top half - Daily (black)
                 Expanded(
-                  child: GestureDetector(
+                  child: FocusableTapTarget(
                     onTap: onDailyTap,
+                    semanticLabel: dailyCompletionPercentage > 0
+                        ? 'Daily tasks, ${(dailyCompletionPercentage * 100).round()}% done'
+                        : 'Daily tasks',
+                    focusDecoration: BoxDecoration(
+                      border: Border.all(color: Colors.amber, width: 3),
+                    ),
                     child: Container(
                       color: Colors.black,
                       child: _label(
@@ -107,8 +115,12 @@ class CenterCircle extends StatelessWidget {
 
                 // Bottom half - Weekly (white)
                 Expanded(
-                  child: GestureDetector(
+                  child: FocusableTapTarget(
                     onTap: onWeeklyTap,
+                    semanticLabel: 'Weekly tasks',
+                    focusDecoration: BoxDecoration(
+                      border: Border.all(color: weeklyLabelColor, width: 3),
+                    ),
                     child: Container(
                       color: Colors.white,
                       child: _label(

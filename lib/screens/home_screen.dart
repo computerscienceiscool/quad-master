@@ -84,107 +84,113 @@ class _HomeScreenState extends State<HomeScreen> {
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          // Scrolls when the keyboard leaves too little room for the pickers.
-          scrollable: true,
-          title: const Text('Quick Add Task'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: controller,
-                decoration: const InputDecoration(
-                  hintText: 'Task name',
-                  border: OutlineInputBorder(),
-                ),
-                autofocus: true,
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                // ignore: deprecated_member_use
-                value: selectedQuadrantId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Quadrant',
-                  border: OutlineInputBorder(),
-                ),
-                items: board.quadrants
-                    .map((q) => DropdownMenuItem(
-                          value: q.id,
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 16,
-                                height: 16,
-                                decoration: BoxDecoration(
-                                  color: q.color,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  q.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ))
-                    .toList(),
-                onChanged: (value) {
-                  setDialogState(() => selectedQuadrantId = value);
-                },
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<TaskFrequency>(
-                // ignore: deprecated_member_use
-                value: selectedFrequency,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Frequency',
-                  border: OutlineInputBorder(),
-                ),
-                items: const [
-                  DropdownMenuItem(
-                    value: TaskFrequency.daily,
-                    child: Text('Daily'),
+        builder: (context, setDialogState) {
+          void submit() {
+            if (controller.text.trim().isNotEmpty && selectedQuadrantId != null) {
+              appState.addTask(
+                selectedQuadrantId!,
+                controller.text.trim(),
+                selectedFrequency,
+              );
+              Navigator.pop(context);
+              _updateHomeWidget();
+            }
+          }
+
+          return AlertDialog(
+            // Scrolls when the keyboard leaves too little room for the pickers.
+            scrollable: true,
+            title: const Text('Quick Add Task'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: controller,
+                  decoration: const InputDecoration(
+                    hintText: 'Task name',
+                    border: OutlineInputBorder(),
                   ),
-                  DropdownMenuItem(
-                    value: TaskFrequency.weekly,
-                    child: Text('Weekly'),
+                  autofocus: true,
+                  // Enter adds the task, like the Add button.
+                  onSubmitted: (_) => submit(),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  // ignore: deprecated_member_use
+                  value: selectedQuadrantId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Quadrant',
+                    border: OutlineInputBorder(),
                   ),
-                ],
-                onChanged: (value) {
-                  if (value != null) {
-                    setDialogState(() => selectedFrequency = value);
-                  }
-                },
+                  items: board.quadrants
+                      .map((q) => DropdownMenuItem(
+                            value: q.id,
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 16,
+                                  height: 16,
+                                  decoration: BoxDecoration(
+                                    color: q.color,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    q.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ))
+                      .toList(),
+                  onChanged: (value) {
+                    setDialogState(() => selectedQuadrantId = value);
+                  },
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<TaskFrequency>(
+                  // ignore: deprecated_member_use
+                  value: selectedFrequency,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Frequency',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: TaskFrequency.daily,
+                      child: Text('Daily'),
+                    ),
+                    DropdownMenuItem(
+                      value: TaskFrequency.weekly,
+                      child: Text('Weekly'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setDialogState(() => selectedFrequency = value);
+                    }
+                  },
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: submit,
+                child: const Text('Add'),
               ),
             ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                if (controller.text.trim().isNotEmpty && selectedQuadrantId != null) {
-                  appState.addTask(
-                    selectedQuadrantId!,
-                    controller.text.trim(),
-                    selectedFrequency,
-                  );
-                  Navigator.pop(context);
-                  _updateHomeWidget();
-                }
-              },
-              child: const Text('Add'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

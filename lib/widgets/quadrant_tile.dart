@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/quadrant.dart';
+import 'focusable_tap_target.dart';
 
 class QuadrantTile extends StatelessWidget {
   final Quadrant quadrant;
@@ -21,8 +22,15 @@ class QuadrantTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final taskWord = taskCount == 1 ? 'task' : 'tasks';
+    return FocusableTapTarget(
       onTap: onTap,
+      semanticLabel: taskCount > 0
+          ? '${quadrant.name}, $taskCount $taskWord'
+          : quadrant.name,
+      focusDecoration: BoxDecoration(
+        border: Border.all(color: quadrant.textColor, width: 3),
+      ),
       child: Container(
         color: quadrant.color,
         child: Stack(

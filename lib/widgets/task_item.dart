@@ -1,7 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 
 import '../models/task.dart';
+import 'focusable_tap_target.dart';
+
+enum _TaskOption { edit, saveAsTemplate, delete }
+
+/// Opens the task options from the keyboard.
+class _ShowTaskOptionsIntent extends Intent {
+  const _ShowTaskOptionsIntent();
+}
 
 class TaskItem extends StatelessWidget {
   final Task task;
@@ -64,15 +73,41 @@ class TaskItem extends StatelessWidget {
           ),
         ],
       ),
+      // Options open on long-press (touch) or right-click at the pointer
+      // (mouse). The whole row responds, not only its text.
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onLongPress: () => _showOptions(context),
+        onSecondaryTapUp: (details) =>
+            _showOptionsMenu(context, details.globalPosition),
         child: Container(
           margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           child: Row(
             children: [
-              // Checkbox
-              GestureDetector(
+              // Checkbox: a Tab stop that completes on Enter or Space and
+              // opens the options with the menu key or Shift+F10.
+              FocusableTapTarget(
                 onTap: onComplete,
+                semanticLabel: 'Complete ${task.name}',
+                focusDecoration: BoxDecoration(
+                  border: Border.all(color: quadrantColor, width: 2),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                shortcuts: const {
+                  SingleActivator(LogicalKeyboardKey.contextMenu):
+                      _ShowTaskOptionsIntent(),
+                  SingleActivator(LogicalKeyboardKey.f10, shift: true):
+                      _ShowTaskOptionsIntent(),
+                },
+                actions: {
+                  _ShowTaskOptionsIntent:
+                      CallbackAction<_ShowTaskOptionsIntent>(
+                    onInvoke: (_) {
+                      _showOptionsMenu(context, _keyboardMenuAnchor(context));
+                      return null;
+                    },
+                  ),
+                },
                 child: Container(
                   width: 44, // Increased from 32 for better touch target
                   height: 44,
@@ -194,6 +229,53 @@ class TaskItem extends StatelessWidget {
     return '🔥';
   }
 
+  /// Where the options menu opens from the keyboard: under the checkbox.
+  Offset _keyboardMenuAnchor(BuildContext context) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return Offset.zero;
+    return box.localToGlobal(Offset(60, box.size.height));
+  }
+
+  /// Desktop options menu, opened at [globalPosition].
+  Future<void> _showOptionsMenu(
+    BuildContext context,
+    Offset globalPosition,
+  ) async {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final anchor = overlay.globalToLocal(globalPosition);
+    final choice = await showMenu<_TaskOption>(
+      context: context,
+      position: RelativeRect.fromRect(
+        anchor & Size.zero,
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        const PopupMenuItem(
+          value: _TaskOption.edit,
+          child: Text('Edit'),
+        ),
+        if (onSaveAsTemplate != null)
+          const PopupMenuItem(
+            value: _TaskOption.saveAsTemplate,
+            child: Text('Save as Template'),
+          ),
+        const PopupMenuItem(
+          value: _TaskOption.delete,
+          child: Text('Delete', style: TextStyle(color: Colors.red)),
+        ),
+      ],
+    );
+    if (choice == null || !context.mounted) return;
+    switch (choice) {
+      case _TaskOption.edit:
+        onEdit();
+      case _TaskOption.saveAsTemplate:
+        onSaveAsTemplate?.call();
+      case _TaskOption.delete:
+        _confirmDelete(context);
+    }
+  }
+
   void _showOptions(BuildContext context) {
     showModalBottomSheet(
       context: context,
@@ -294,6 +376,8 @@ class TaskItem extends StatelessWidget {
             child: const Text('Cancel'),
           ),
           TextButton(
+            // Focused so Enter confirms; Escape still cancels.
+            autofocus: true,
             onPressed: () {
               Navigator.pop(context);
               onDelete();
