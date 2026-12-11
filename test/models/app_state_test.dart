@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
 import 'package:quad_master/models/app_state.dart';
 import 'package:quad_master/models/board.dart';
 import 'package:quad_master/models/quadrant.dart';
@@ -24,9 +26,26 @@ class MockStorageService extends StorageService {
   TimeOfDay _reminderTime = const TimeOfDay(hour: 17, minute: 0);
   Map<String, dynamic> _notificationSettings = {};
 
-  /// While set, saveTasks waits for it before storing anything.
+  /// While set, saveTasks waits for it before storing what it was given.
   Completer<void>? saveGate;
   int saveTasksCalls = 0;
+  int clearAllCalls = 0;
+
+  /// Thrown by every save method while set.
+  Object? saveError;
+
+  /// Thrown by saveBoard while set.
+  Object? saveBoardError;
+
+  /// Thrown by loadTasks while set.
+  Object? loadError;
+
+  /// Thrown by clearAll while set.
+  Object? clearAllError;
+
+  void _checkSave() {
+    if (saveError != null) throw saveError!;
+  }
 
   /// Tasks as they were last saved.
   List<Task> get storedTasks => _tasks.map(Task.fromJson).toList();
@@ -37,10 +56,18 @@ class MockStorageService extends StorageService {
   Future<void> init() async {}
 
   @override
-  Future<void> saveBoard(Board board) async => _board = board;
+  Future<void> saveBoard(Board board) async {
+    _checkSave();
+    if (saveBoardError != null) throw saveBoardError!;
+    _board = Board.fromJson(board.toJson());
+  }
 
   @override
-  Future<Board?> loadBoard() async => _board;
+  Future<Board?> loadBoard() async =>
+      _board == null ? null : Board.fromJson(_board!.toJson());
+
+  /// The board as it was last saved.
+  Board? get storedBoard => _board;
 
   @override
   Future<void> deleteBoard() async => _board = null;
@@ -48,22 +75,29 @@ class MockStorageService extends StorageService {
   @override
   Future<void> saveTasks(List<Task> tasks) async {
     saveTasksCalls++;
-    if (saveGate != null) await saveGate!.future;
+    _checkSave();
     for (final task in tasks) {
       task.cleanupOldHistory(now: _now());
     }
-    _tasks = tasks.map((t) => t.toJson()).toList();
+    final data = tasks.map((t) => t.toJson()).toList();
+    if (saveGate != null) await saveGate!.future;
+    _tasks = data;
   }
 
   @override
-  Future<List<Task>> loadTasks() async => storedTasks;
+  Future<List<Task>> loadTasks() async {
+    if (loadError != null) throw loadError!;
+    return storedTasks;
+  }
 
   @override
   Future<void> deleteTasks() async => _tasks = [];
 
   @override
-  Future<void> saveTemplates(List<TaskTemplate> templates) async =>
-      _templates = List.from(templates);
+  Future<void> saveTemplates(List<TaskTemplate> templates) async {
+    _checkSave();
+    _templates = List.from(templates);
+  }
 
   @override
   Future<List<TaskTemplate>> loadTemplates() async => List.from(_templates);
@@ -72,24 +106,38 @@ class MockStorageService extends StorageService {
   Future<void> deleteTemplates() async => _templates = [];
 
   @override
-  Future<void> saveReminderTime(TimeOfDay time) async => _reminderTime = time;
+  Future<void> saveReminderTime(TimeOfDay time) async {
+    _checkSave();
+    _reminderTime = time;
+  }
 
   @override
   Future<TimeOfDay> loadReminderTime() async => _reminderTime;
 
   @override
-  Future<void> saveNotificationSettings(Map<String, dynamic> settings) async =>
-      _notificationSettings = settings;
+  Future<void> saveNotificationSettings(Map<String, dynamic> settings) async {
+    _checkSave();
+    _notificationSettings = Map.of(settings);
+  }
 
   @override
   Future<Map<String, dynamic>> loadNotificationSettings() async =>
-      _notificationSettings;
+      Map.of(_notificationSettings);
+
+  /// Notification settings as they were last saved.
+  Map<String, dynamic> get storedNotificationSettings => _notificationSettings;
+  set storedNotificationSettings(Map<String, dynamic> settings) =>
+      _notificationSettings = settings;
 
   @override
   Future<void> clearAll() async {
+    clearAllCalls++;
+    if (clearAllError != null) throw clearAllError!;
     _board = null;
     _tasks = [];
     _templates = [];
+    _reminderTime = const TimeOfDay(hour: 17, minute: 0);
+    _notificationSettings = {};
   }
 
   @override
@@ -123,11 +171,24 @@ class MockNotificationService extends NotificationService {
   @override
   Future<void> init() async {}
 
-  @override
-  void updateSettings(Map<String, dynamic> settings) {}
+  /// The settings last passed to updateSettings.
+  Map<String, dynamic>? settings;
+
+  bool permissionResult = true;
+  Object? permissionError;
 
   @override
-  Future<bool> requestPermissions() async => true;
+  void updateSettings(Map<String, dynamic> settings) {
+    log.add('updateSettings');
+    this.settings = Map.of(settings);
+  }
+
+  @override
+  Future<bool> requestPermissions() async {
+    log.add('requestPermissions');
+    if (permissionError != null) throw permissionError!;
+    return permissionResult;
+  }
 
   @override
   Future<void> scheduleAllReminders(
@@ -770,6 +831,364 @@ void main() {
         await settle();
 
         expect(mockNotifications.scheduledCounts, [0]);
+      });
+    });
+
+    group('load and save errors', () {
+      test('starts empty and reports loadError when loading throws',
+          () async {
+        mockStorage.loadError = const FileSystemException('box is locked');
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+
+        expect(appState.isInitialized, true);
+        expect(appState.hasBoard, false);
+        expect(appState.tasks, isEmpty);
+        expect(appState.templates, isEmpty);
+        expect(appState.loadError, contains('box is locked'));
+      });
+
+      test('nothing is written while loadError is set', () async {
+        mockStorage.loadError = const FileSystemException('box is locked');
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+        mockStorage.loadError = null;
+
+        await appState.createBoard('New', createTestQuadrants());
+        await appState.addTask('q1', 'New task', TaskFrequency.daily);
+
+        expect(mockStorage.storedBoard!.name, 'Test');
+        expect(mockStorage.storedTasks.map((t) => t.id), ['t1']);
+        expect(appState.lastSaveError, isNotNull);
+      });
+
+      test('a failed save is reported to listeners instead of thrown',
+          () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+        var notified = 0;
+        appState.addListener(() => notified++);
+        mockStorage.saveError = const FileSystemException('disk full');
+
+        await appState.completeTask('t1');
+
+        expect(appState.lastSaveError, contains('disk full'));
+        expect(notified, greaterThan(0));
+        expect(appState.tasks.single.isCompleted, true);
+        expect(mockStorage.storedTasks.single.isCompleted, false);
+      });
+
+      test('the next successful save writes the change and clears the error',
+          () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+        mockStorage.saveError = const FileSystemException('disk full');
+        await appState.completeTask('t1');
+
+        mockStorage.saveError = null;
+        await appState.addTask('q1', 'Second', TaskFrequency.daily);
+
+        expect(appState.lastSaveError, isNull);
+        final stored = mockStorage.storedTasks;
+        expect(stored, hasLength(2));
+        expect(stored.firstWhere((t) => t.id == 't1').isCompleted, true);
+      });
+
+      test('a failed board save is retried by the next save', () async {
+        await start(board: testBoard());
+        mockStorage.saveBoardError = const FileSystemException('disk full');
+        await appState.updateQuadrant('q1', name: 'Career');
+        expect(appState.lastSaveError, isNotNull);
+
+        mockStorage.saveBoardError = null;
+        await appState.addTask('q1', 'Task', TaskFrequency.daily);
+
+        expect(appState.lastSaveError, isNull);
+        expect(mockStorage.storedBoard!.quadrants.first.name, 'Career');
+      });
+
+      test('an older save finishing late does not hide a newer failure',
+          () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+        final gate = mockStorage.saveGate = Completer<void>();
+        final first = appState.completeTask('t1');
+        await settle();
+
+        mockStorage.saveGate = null;
+        mockStorage.saveError = const FileSystemException('disk full');
+        await appState.addTask('q1', 'Second', TaskFrequency.daily);
+        mockStorage.saveError = null;
+        gate.complete();
+        await first;
+
+        // The completion was written, the new task was not.
+        expect(mockStorage.storedTasks, hasLength(1));
+        expect(appState.lastSaveError, contains('disk full'));
+
+        await appState.updateTask('t1', name: 'Renamed');
+        expect(appState.lastSaveError, isNull);
+        expect(mockStorage.storedTasks, hasLength(2));
+      });
+
+      test('a failed save while resetting on load is reported', () async {
+        mockStorage.storedTasks = [
+          storedTask('t1',
+              isCompleted: true,
+              completedAt: DateTime(2026, 1, 6, 9),
+              history: [DateTime(2026, 1, 6, 9)],
+              currentStreak: 1,
+              lastCompletedDate: DateTime(2026, 1, 6, 9)),
+        ];
+        await mockStorage.saveBoard(testBoard());
+        mockStorage.saveError = const FileSystemException('disk full');
+        appState.dispose();
+        appState = AppState(mockStorage, mockNotifications, now: () => clock);
+        await settle();
+
+        expect(appState.isInitialized, true);
+        expect(appState.tasks.single.isCompleted, false);
+        expect(appState.lastSaveError, contains('disk full'));
+      });
+    });
+
+    group('notification settings', () {
+      test('default to the StorageService defaults', () async {
+        expect(appState.notificationSettings,
+            AppState.defaultNotificationSettings);
+
+        final dir =
+            await Directory.systemTemp.createTemp('quad_master_app_state_');
+        try {
+          Hive.init(dir.path);
+          final storage = StorageService();
+          await storage.init();
+          expect(await storage.loadNotificationSettings(),
+              AppState.defaultNotificationSettings);
+        } finally {
+          await Hive.close();
+          await dir.delete(recursive: true);
+        }
+      });
+
+      test('stored settings are passed on before the first schedule',
+          () async {
+        mockStorage.storedNotificationSettings = {
+          'enableMorning': false,
+          'eveningHour': 20,
+        };
+        mockNotifications.log.clear();
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+
+        final settings = appState.notificationSettings;
+        expect(settings['enableMorning'], false);
+        expect(settings['eveningHour'], 20);
+        expect(settings['enableMidDay'], true);
+        expect(mockNotifications.settings, settings);
+        final log = mockNotifications.log;
+        expect(log.indexOf('updateSettings'), lessThan(log.indexOf('schedule 1')));
+      });
+
+      test('updateNotificationSettings saves, passes on and reschedules',
+          () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+        mockNotifications.log.clear();
+        var notified = 0;
+        appState.addListener(() => notified++);
+
+        await appState.updateNotificationSettings({
+          'enableEvening': false,
+          'morningHour': 7,
+        });
+        await settle();
+
+        expect(appState.notificationSettings['enableEvening'], false);
+        expect(appState.notificationSettings['morningHour'], 7);
+        expect(appState.notificationSettings['enableMorning'], true);
+        expect(mockStorage.storedNotificationSettings['enableEvening'], false);
+        expect(mockNotifications.settings!['morningHour'], 7);
+        expect(mockNotifications.scheduledCounts, [1]);
+        expect(notified, greaterThan(0));
+      });
+
+      test('notificationSettings cannot be changed from outside', () {
+        expect(() => appState.notificationSettings['enableMorning'] = false,
+            throwsUnsupportedError);
+      });
+    });
+
+    group('notification permission', () {
+      test('requestNotificationPermission asks the notification service',
+          () async {
+        mockNotifications.permissionResult = false;
+
+        expect(await appState.requestNotificationPermission(), false);
+        expect(mockNotifications.log, contains('requestPermissions'));
+      });
+
+      test('requestNotificationPermission returns false on error', () async {
+        mockNotifications.permissionError = Exception('no activity');
+
+        expect(await appState.requestNotificationPermission(), false);
+      });
+    });
+
+    group('deleteAllData', () {
+      test('clears storage, memory and notifications', () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+        await appState.completeTask('t1');
+        await appState.updateNotificationSettings({'enableMorning': false});
+        mockNotifications.log.clear();
+        var notified = 0;
+        appState.addListener(() => notified++);
+
+        await appState.deleteAllData();
+
+        expect(mockStorage.clearAllCalls, 1);
+        expect(mockStorage.storedBoard, isNull);
+        expect(appState.hasBoard, false);
+        expect(appState.tasks, isEmpty);
+        expect(appState.templates, isEmpty);
+        expect(appState.lastCompletedTask, isNull);
+        expect(appState.notificationSettings,
+            AppState.defaultNotificationSettings);
+        expect(mockNotifications.log, contains('cancelAll'));
+        expect(notified, greaterThan(0));
+      });
+
+      test('clears loadError so the app can start over', () async {
+        mockStorage.loadError = const FileSystemException('box is locked');
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+        mockStorage.loadError = null;
+
+        await appState.deleteAllData();
+        await appState.createBoard('Fresh', createTestQuadrants());
+
+        expect(appState.loadError, isNull);
+        expect(mockStorage.storedBoard!.name, 'Fresh');
+      });
+
+      test('reports a failure to clear storage', () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+        mockStorage.clearAllError = const FileSystemException('read only');
+
+        await appState.deleteAllData();
+
+        expect(appState.hasBoard, false);
+        expect(appState.lastSaveError, contains('read only'));
+
+        // The next save writes the empty state over the old data.
+        mockStorage.clearAllError = null;
+        await appState.createBoard('Fresh', createTestQuadrants());
+        expect(appState.lastSaveError, isNull);
+        expect(mockStorage.storedTasks, isEmpty);
+        expect(mockStorage.storedBoard!.name, 'Fresh');
+      });
+    });
+
+    group('uncompleteTask', () {
+      test('reopens a task completed today', () async {
+        await start(board: testBoard(), tasks: [
+          storedTask('t1',
+              history: [DateTime(2026, 1, 6)],
+              currentStreak: 1,
+              lastCompletedDate: DateTime(2026, 1, 6),
+              totalCompletions: 5),
+        ]);
+        await appState.completeTask('t1');
+        expect(appState.tasks.single.currentStreak, 2);
+        await settle();
+        mockNotifications.log.clear();
+
+        await appState.uncompleteTask('t1');
+        await settle();
+
+        final task = appState.tasks.single;
+        expect(task.isCompleted, false);
+        expect(task.completionHistory, [DateTime(2026, 1, 6)]);
+        expect(task.currentStreak, 1);
+        expect(task.totalCompletions, 5);
+        expect(appState.lastCompletedTask, isNull);
+        expect(mockStorage.storedTasks.single.isCompleted, false);
+        expect(mockNotifications.scheduledCounts, [1]);
+      });
+
+      test('keeps a streak longer than the 90-day history', () async {
+        final yesterday = DateTime(2026, 1, 6, 12);
+        await start(board: testBoard(), tasks: [
+          storedTask('t1',
+              history: consecutiveDays(yesterday, 90),
+              currentStreak: 120,
+              lastCompletedDate: yesterday,
+              totalCompletions: 120),
+        ]);
+        await appState.completeTask('t1');
+        appState.clearUndoState();
+
+        await appState.uncompleteTask('t1');
+
+        expect(appState.tasks.single.currentStreak, 120);
+        expect(appState.tasks.single.totalCompletions, 120);
+      });
+
+      test('reopens a weekly task completed this week', () async {
+        await start(board: testBoard(), tasks: [
+          storedTask('w1',
+              frequency: TaskFrequency.weekly,
+              isCompleted: true,
+              completedAt: DateTime(2026, 1, 5),
+              history: [DateTime(2025, 12, 30), DateTime(2026, 1, 5)],
+              currentStreak: 2,
+              lastCompletedDate: DateTime(2026, 1, 5)),
+        ]);
+
+        await appState.uncompleteTask('w1');
+
+        expect(appState.tasks.single.isCompleted, false);
+        expect(appState.tasks.single.currentStreak, 1);
+        expect(appState.weeklyTasks, hasLength(1));
+      });
+
+      test('ignores a task completed in an earlier day', () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+        await appState.completeTask('t1');
+        clock = DateTime(2026, 1, 8, 9);
+
+        await appState.uncompleteTask('t1');
+
+        expect(appState.tasks.single.completionHistory, hasLength(1));
+      });
+
+      test('ignores a task that is not completed', () async {
+        await start(board: testBoard(), tasks: [
+          storedTask('t1',
+              history: [DateTime(2026, 1, 6)],
+              currentStreak: 1,
+              lastCompletedDate: DateTime(2026, 1, 6)),
+        ]);
+
+        await appState.uncompleteTask('t1');
+
+        expect(appState.tasks.single.completionHistory, hasLength(1));
+        expect(appState.tasks.single.currentStreak, 1);
+      });
+    });
+
+    group('completed task lists', () {
+      test('list completed tasks by quadrant and frequency', () async {
+        await start(board: testBoard(), tasks: [
+          storedTask('d1'),
+          storedTask('d2'),
+          storedTask('d3', quadrantId: 'q2'),
+          storedTask('w1', frequency: TaskFrequency.weekly),
+          storedTask('w2', frequency: TaskFrequency.weekly),
+        ]);
+        await appState.completeTask('d1');
+        await appState.completeTask('d3');
+        await appState.completeTask('w2');
+
+        List<String> ids(List<Task> tasks) => tasks.map((t) => t.id).toList();
+        expect(ids(appState.getCompletedTasksForQuadrant(
+            'q1', TaskFrequency.daily)), ['d1']);
+        expect(ids(appState.getCompletedTasksForQuadrant(
+            'q1', TaskFrequency.weekly)), ['w2']);
+        expect(ids(appState.completedDailyTasks), ['d1', 'd3']);
+        expect(ids(appState.completedWeeklyTasks), ['w2']);
       });
     });
 

@@ -11,6 +11,9 @@ import 'task_template.dart';
 import '../services/storage_service.dart';
 import '../services/notification_service.dart';
 
+/// The separately stored parts of the app state
+enum _StoredPart { board, tasks, templates, reminderTime, notificationSettings }
+
 class AppState extends ChangeNotifier {
   final StorageService _storage;
   final NotificationService _notifications;
@@ -22,12 +25,39 @@ class AppState extends ChangeNotifier {
 
   static const List<int> _streakMilestones = [7, 14, 30, 50, 100];
 
+  static const TimeOfDay _defaultReminderTime = TimeOfDay(hour: 17, minute: 0);
+
+  /// Reminder settings used when none are stored. These match the defaults
+  /// in StorageService.loadNotificationSettings.
+  static const Map<String, dynamic> defaultNotificationSettings = {
+    'enableMorning': true,
+    'enableMidDay': true,
+    'enableEvening': true,
+    'morningHour': 8,
+    'morningMinute': 0,
+    'midDayHour': 14,
+    'midDayMinute': 0,
+    'eveningHour': 17,
+    'eveningMinute': 0,
+  };
+
   bool _disposed = false;
   bool _isInitialized = false;
   Board? _board;
   List<Task> _tasks = [];
   List<TaskTemplate> _templates = [];
-  TimeOfDay _reminderTime = const TimeOfDay(hour: 17, minute: 0);
+  TimeOfDay _reminderTime = _defaultReminderTime;
+  Map<String, dynamic> _notificationSettings =
+      Map.of(defaultNotificationSettings);
+
+  String? _loadError;
+  String? _lastSaveError;
+
+  // Saves requested per stored part, and the latest of those known to be
+  // written. Memory stays the source of truth: a part with unwritten
+  // changes is written again by every later save until it succeeds.
+  final Map<_StoredPart, int> _requestedSaves = {};
+  final Map<_StoredPart, int> _completedSaves = {};
 
   // Recently completed task for undo
   Task? _lastCompletedTask;
@@ -76,16 +106,48 @@ class AppState extends ChangeNotifier {
   TimeOfDay get reminderTime => _reminderTime;
   Task? get lastCompletedTask => _lastCompletedTask;
 
+  /// Reminder settings (keys as in [defaultNotificationSettings]). Change
+  /// them with updateNotificationSettings.
+  Map<String, dynamic> get notificationSettings =>
+      Map.unmodifiable(_notificationSettings);
+
+  /// Why stored data could not be loaded, or null. When set, the app has
+  /// started empty, and nothing is saved and reminders are left as they
+  /// were, so the stored data is not overwritten. deleteAllData clears it.
+  String? get loadError => _loadError;
+
+  /// Why the last save failed, or null. The change is kept in memory and
+  /// saved again with the next change; this is cleared once a save
+  /// succeeds.
+  String? get lastSaveError => _lastSaveError;
+
   /// Initialize state from storage
   Future<void> _init() async {
-    _board = await _storage.loadBoard();
-    _tasks = await _storage.loadTasks();
-    _templates = await _storage.loadTemplates();
-    _reminderTime = await _storage.loadReminderTime();
+    try {
+      final board = await _storage.loadBoard();
+      final tasks = await _storage.loadTasks();
+      final templates = await _storage.loadTemplates();
+      final reminderTime = await _storage.loadReminderTime();
+      final notificationSettings = await _storage.loadNotificationSettings();
+
+      _board = board;
+      _tasks = tasks;
+      _templates = templates;
+      _reminderTime = reminderTime;
+      _notificationSettings = {
+        ...defaultNotificationSettings,
+        ...notificationSettings,
+      };
+    } catch (e, stack) {
+      // Start empty rather than stay on the loading screen
+      _loadError = '$e';
+      debugPrint('AppState: could not load stored data: $e\n$stack');
+    }
+
+    _notifications.updateSettings(Map.of(_notificationSettings));
 
     // Reset tasks if needed
     final changed = _resetTasksIfNeeded();
-    if (changed) await _storage.saveTasks(_tasks);
 
     _isInitialized = true;
     _notify();
@@ -94,6 +156,68 @@ class AppState extends ChangeNotifier {
 
     // Schedule notification
     _scheduleReminders();
+
+    if (changed) {
+      await _save({_StoredPart.tasks});
+      _notify();
+    }
+  }
+
+  /// Save [parts], and any parts whose earlier save failed. Failures are
+  /// recorded in lastSaveError instead of thrown, because screens call the
+  /// mutators without awaiting them. Callers notify listeners afterwards.
+  Future<void> _save(Set<_StoredPart> parts) async {
+    if (_loadError != null) {
+      _lastSaveError = 'Changes are not saved because stored data could '
+          'not be loaded: $_loadError';
+      return;
+    }
+
+    for (final part in parts) {
+      _requestedSaves[part] = (_requestedSaves[part] ?? 0) + 1;
+    }
+
+    Object? error;
+    for (final part in _StoredPart.values) {
+      if (!_isUnsaved(part)) continue;
+      final request = _requestedSaves[part]!;
+      try {
+        await _write(part);
+        if (request > (_completedSaves[part] ?? 0)) {
+          _completedSaves[part] = request;
+        }
+      } catch (e, stack) {
+        error ??= e;
+        debugPrint('AppState: could not save ${part.name}: $e\n$stack');
+      }
+    }
+
+    if (!_StoredPart.values.any(_isUnsaved)) {
+      _lastSaveError = null;
+    } else if (error != null) {
+      _lastSaveError = '$error';
+    }
+  }
+
+  bool _isUnsaved(_StoredPart part) =>
+      (_requestedSaves[part] ?? 0) > (_completedSaves[part] ?? 0);
+
+  Future<void> _write(_StoredPart part) {
+    switch (part) {
+      case _StoredPart.board:
+        final board = _board;
+        return board == null
+            ? _storage.deleteBoard()
+            : _storage.saveBoard(board);
+      case _StoredPart.tasks:
+        return _storage.saveTasks(_tasks);
+      case _StoredPart.templates:
+        return _storage.saveTemplates(_templates);
+      case _StoredPart.reminderTime:
+        return _storage.saveReminderTime(_reminderTime);
+      case _StoredPart.notificationSettings:
+        return _storage.saveNotificationSettings(_notificationSettings);
+    }
   }
 
   /// Bring the state up to date with the current day: clear the undo
@@ -105,7 +229,7 @@ class AppState extends ChangeNotifier {
     _armMidnightTimer();
     _clearUndo();
 
-    if (_resetTasksIfNeeded()) await _storage.saveTasks(_tasks);
+    if (_resetTasksIfNeeded()) await _save({_StoredPart.tasks});
     _notify();
 
     _scheduleReminders();
@@ -151,17 +275,17 @@ class AppState extends ChangeNotifier {
       name: name,
       quadrants: quadrants,
     );
-    await _storage.saveBoard(_board!);
     
     // Create default templates for each quadrant
-    await _createDefaultTemplates();
-    
+    _createDefaultTemplates();
+
+    await _save({_StoredPart.board, _StoredPart.templates});
     _notify();
     _scheduleReminders();
   }
 
   /// Create default templates for new board
-  Future<void> _createDefaultTemplates() async {
+  void _createDefaultTemplates() {
     if (_board == null) return;
     
     final defaultTemplates = <TaskTemplate>[];
@@ -185,7 +309,6 @@ class AppState extends ChangeNotifier {
     }
     
     _templates = defaultTemplates;
-    await _storage.saveTemplates(_templates);
   }
 
   /// Update quadrant
@@ -201,8 +324,8 @@ class AppState extends ChangeNotifier {
       color: color,
     );
 
-    await _storage.saveBoard(_board!);
-    notifyListeners();
+    await _save({_StoredPart.board});
+    _notify();
   }
 
   // ============ Task Management ============
@@ -238,6 +361,31 @@ class AppState extends ChangeNotifier {
         .toList();
   }
 
+  /// Get completed tasks for a specific quadrant
+  List<Task> getCompletedTasksForQuadrant(
+      String quadrantId, TaskFrequency frequency) {
+    return _tasks
+        .where((t) =>
+            t.quadrantId == quadrantId &&
+            t.frequency == frequency &&
+            t.isCompleted)
+        .toList();
+  }
+
+  /// Get all daily tasks completed today
+  List<Task> get completedDailyTasks {
+    return _tasks
+        .where((t) => t.frequency == TaskFrequency.daily && t.isCompleted)
+        .toList();
+  }
+
+  /// Get all weekly tasks completed this week
+  List<Task> get completedWeeklyTasks {
+    return _tasks
+        .where((t) => t.frequency == TaskFrequency.weekly && t.isCompleted)
+        .toList();
+  }
+
   /// Add a new task
   Future<void> addTask(
       String quadrantId, String name, TaskFrequency frequency) async {
@@ -252,7 +400,7 @@ class AppState extends ChangeNotifier {
     );
 
     _tasks.add(task);
-    await _storage.saveTasks(_tasks);
+    await _save({_StoredPart.tasks});
     _notify();
     _scheduleReminders();
   }
@@ -270,7 +418,7 @@ class AppState extends ChangeNotifier {
     final task = template.toTask(_uuid.v4());
 
     _tasks.add(task);
-    await _storage.saveTasks(_tasks);
+    await _save({_StoredPart.tasks});
     _notify();
     _scheduleReminders();
   }
@@ -300,7 +448,7 @@ class AppState extends ChangeNotifier {
       _showStreakNotification(task.name, streak);
     }
 
-    await _storage.saveTasks(_tasks);
+    await _save({_StoredPart.tasks});
     _notify();
 
     // Update notifications
@@ -357,7 +505,7 @@ class AppState extends ChangeNotifier {
 
     _tasks[index].restoreCompletionFrom(snapshot);
 
-    await _storage.saveTasks(_tasks);
+    await _save({_StoredPart.tasks});
     _notify();
     
     // Update notifications
@@ -370,6 +518,29 @@ class AppState extends ChangeNotifier {
     _notify();
   }
 
+  /// Reopen a task completed in the current day (daily) or week (weekly).
+  /// Its completion is removed from the history, the streak is worked out
+  /// again and totalCompletions goes down. Other tasks are left alone.
+  Future<void> uncompleteTask(String taskId) async {
+    final index = _tasks.indexWhere((t) => t.id == taskId);
+    if (index == -1) return;
+    final task = _tasks[index];
+    final now = _now();
+    if (!task.isCompleted || task.shouldReset(now)) return;
+
+    // Light haptic for undo
+    HapticFeedback.lightImpact();
+
+    if (_lastCompletedTask?.id == taskId) _clearUndo();
+    task.uncomplete(now: now);
+
+    await _save({_StoredPart.tasks});
+    _notify();
+
+    // Update notifications
+    _scheduleReminders();
+  }
+
   /// Update a task
   Future<void> updateTask(String taskId, {String? name}) async {
     final index = _tasks.indexWhere((t) => t.id == taskId);
@@ -377,8 +548,8 @@ class AppState extends ChangeNotifier {
 
     _tasks[index] = _tasks[index].copyWith(name: name);
 
-    await _storage.saveTasks(_tasks);
-    notifyListeners();
+    await _save({_StoredPart.tasks});
+    _notify();
   }
 
   /// Delete a task
@@ -388,7 +559,7 @@ class AppState extends ChangeNotifier {
 
     if (_lastCompletedTask?.id == taskId) _clearUndo();
     _tasks.removeWhere((t) => t.id == taskId);
-    await _storage.saveTasks(_tasks);
+    await _save({_StoredPart.tasks});
     _notify();
     _scheduleReminders();
   }
@@ -435,8 +606,8 @@ class AppState extends ChangeNotifier {
     );
 
     _templates.add(template);
-    await _storage.saveTemplates(_templates);
-    notifyListeners();
+    await _save({_StoredPart.templates});
+    _notify();
   }
 
   /// Save current task as template
@@ -454,8 +625,8 @@ class AppState extends ChangeNotifier {
     );
 
     _templates.add(template);
-    await _storage.saveTemplates(_templates);
-    notifyListeners();
+    await _save({_StoredPart.templates});
+    _notify();
   }
 
   /// Update a template
@@ -465,15 +636,15 @@ class AppState extends ChangeNotifier {
 
     _templates[index] = _templates[index].copyWith(name: name);
 
-    await _storage.saveTemplates(_templates);
-    notifyListeners();
+    await _save({_StoredPart.templates});
+    _notify();
   }
 
   /// Delete a template
   Future<void> deleteTemplate(String templateId) async {
     _templates.removeWhere((t) => t.id == templateId);
-    await _storage.saveTemplates(_templates);
-    notifyListeners();
+    await _save({_StoredPart.templates});
+    _notify();
   }
 
   // ============ Reminders ============
@@ -481,20 +652,48 @@ class AppState extends ChangeNotifier {
   /// Update reminder time
   Future<void> setReminderTime(TimeOfDay time) async {
     _reminderTime = time;
-    await _storage.saveReminderTime(time);
+    await _save({_StoredPart.reminderTime});
     _scheduleReminders();
-    notifyListeners();
+    _notify();
+  }
+
+  /// Change reminder settings. [settings] holds the keys to change, as in
+  /// [defaultNotificationSettings]; other keys keep their values. The
+  /// result is passed to the notification service, saved, and reminders
+  /// are rescheduled.
+  Future<void> updateNotificationSettings(
+      Map<String, dynamic> settings) async {
+    _notificationSettings = {..._notificationSettings, ...settings};
+    _notifications.updateSettings(Map.of(_notificationSettings));
+
+    await _save({_StoredPart.notificationSettings});
+    _notify();
+    _scheduleReminders();
+  }
+
+  /// Ask the platform for permission to show notifications. Returns false
+  /// if the request fails.
+  Future<bool> requestNotificationPermission() async {
+    try {
+      return await _notifications.requestPermissions();
+    } catch (e) {
+      debugPrint('AppState: notification permission request failed: $e');
+      return false;
+    }
   }
 
   /// Reschedule all reminders from the current tasks. Requests run one at
   /// a time. A request still waiting when a newer one arrives is skipped,
   /// so the last request wins, and the counts are read when it runs.
-  Future<void> _scheduleReminders() => _queueReminderWork(() =>
-      _notifications.scheduleAllReminders(
-        uncompletedDailyTasks.length,
-        List.of(_board?.quadrants ?? const <Quadrant>[]),
-        List.of(_tasks),
-      ));
+  Future<void> _scheduleReminders() => _queueReminderWork(() async {
+        // Without the stored data, leave the scheduled reminders alone
+        if (_loadError != null) return;
+        await _notifications.scheduleAllReminders(
+          uncompletedDailyTasks.length,
+          List.of(_board?.quadrants ?? const <Quadrant>[]),
+          List.of(_tasks),
+        );
+      });
 
   /// Run [work] after earlier reminder work, unless newer work is queued
   /// by then. Errors are logged so later work still runs.
@@ -508,6 +707,38 @@ class AppState extends ChangeNotifier {
         debugPrint('AppState: reminder scheduling failed: $e');
       }
     });
+  }
+
+  // ============ Data ============
+
+  /// Delete everything: clear all storage, cancel all notifications and
+  /// start again with no board. A failure to clear storage is reported in
+  /// lastSaveError.
+  Future<void> deleteAllData() async {
+    _clearUndo();
+    _board = null;
+    _tasks = [];
+    _templates = [];
+    _reminderTime = _defaultReminderTime;
+    _notificationSettings = Map.of(defaultNotificationSettings);
+    _loadError = null;
+    _notifications.updateSettings(Map.of(_notificationSettings));
+
+    try {
+      await _storage.clearAll();
+      _completedSaves.addAll(_requestedSaves);
+      _lastSaveError = null;
+    } catch (e, stack) {
+      // Write the empty state with the next save
+      for (final part in _StoredPart.values) {
+        _requestedSaves[part] = (_requestedSaves[part] ?? 0) + 1;
+      }
+      _lastSaveError = '$e';
+      debugPrint('AppState: could not clear stored data: $e\n$stack');
+    }
+    _notify();
+
+    await _queueReminderWork(_notifications.cancelAll);
   }
 
   // ============ Weekly Summary ============
