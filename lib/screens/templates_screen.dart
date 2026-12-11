@@ -74,11 +74,14 @@ class TemplatesScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      quadrant.name,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
+                    Flexible(
+                      child: Text(
+                        quadrant.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ],
@@ -211,83 +214,94 @@ class TemplatesScreen extends StatelessWidget {
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: const Text('Create Template'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: controller,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Template name',
-                  hintText: 'e.g., "Morning workout"',
+        builder: (context, setState) {
+          void create() {
+            if (controller.text.trim().isEmpty) return;
+            appState.addTemplate(
+              selectedQuadrantId,
+              controller.text.trim(),
+              selectedFrequency,
+            );
+            Navigator.pop(context);
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Template created')),
+            );
+          }
+
+          return AlertDialog(
+            title: const Text('Create Template'),
+            // Scrolls when the keyboard leaves too little height.
+            scrollable: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Template name',
+                    hintText: 'e.g., "Morning workout"',
+                  ),
+                  textCapitalization: TextCapitalization.sentences,
+                  onSubmitted: (_) => create(),
                 ),
-                textCapitalization: TextCapitalization.sentences,
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  // ignore: deprecated_member_use
+                  value: selectedQuadrantId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Quadrant'),
+                  items: appState.board!.quadrants
+                      .map((q) => DropdownMenuItem(
+                            value: q.id,
+                            child: Text(
+                              q.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ))
+                      .toList(),
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => selectedQuadrantId = value);
+                    }
+                  },
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<TaskFrequency>(
+                  // ignore: deprecated_member_use
+                  value: selectedFrequency,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Frequency'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: TaskFrequency.daily,
+                      child: Text('Daily'),
+                    ),
+                    DropdownMenuItem(
+                      value: TaskFrequency.weekly,
+                      child: Text('Weekly'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => selectedFrequency = value);
+                    }
+                  },
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
               ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                // ignore: deprecated_member_use
-                value: selectedQuadrantId,
-                decoration: const InputDecoration(labelText: 'Quadrant'),
-                items: appState.board!.quadrants
-                    .map((q) => DropdownMenuItem(
-                          value: q.id,
-                          child: Text(q.name),
-                        ))
-                    .toList(),
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() => selectedQuadrantId = value);
-                  }
-                },
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<TaskFrequency>(
-                // ignore: deprecated_member_use
-                value: selectedFrequency,
-                decoration: const InputDecoration(labelText: 'Frequency'),
-                items: const [
-                  DropdownMenuItem(
-                    value: TaskFrequency.daily,
-                    child: Text('Daily'),
-                  ),
-                  DropdownMenuItem(
-                    value: TaskFrequency.weekly,
-                    child: Text('Weekly'),
-                  ),
-                ],
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() => selectedFrequency = value);
-                  }
-                },
+              TextButton(
+                onPressed: create,
+                child: const Text('Create'),
               ),
             ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () {
-                if (controller.text.trim().isNotEmpty) {
-                  appState.addTemplate(
-                    selectedQuadrantId,
-                    controller.text.trim(),
-                    selectedFrequency,
-                  );
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Template created')),
-                  );
-                }
-              },
-              child: const Text('Create'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -302,31 +316,35 @@ class TemplatesScreen extends StatelessWidget {
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Edit Template'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Template name',
+      builder: (context) {
+        void save() {
+          if (controller.text.trim().isEmpty) return;
+          appState.updateTemplate(templateId, name: controller.text.trim());
+          Navigator.pop(context);
+        }
+
+        return AlertDialog(
+          title: const Text('Edit Template'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Template name',
+            ),
+            onSubmitted: (_) => save(),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () {
-              if (controller.text.trim().isNotEmpty) {
-                appState.updateTemplate(templateId, name: controller.text.trim());
-                Navigator.pop(context);
-              }
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: save,
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
     );
   }
 
