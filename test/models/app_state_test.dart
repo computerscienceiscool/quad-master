@@ -8,8 +8,9 @@ import 'package:quad_master/models/task_template.dart';
 import 'package:quad_master/services/storage_service.dart';
 import 'package:quad_master/services/notification_service.dart';
 
-/// Mock StorageService that stores data in memory
-class MockStorageService implements StorageService {
+/// Mock StorageService that stores data in memory.
+/// Extends the real class so methods added later are inherited, not missing.
+class MockStorageService extends StorageService {
   Board? _board;
   List<Task> _tasks = [];
   List<TaskTemplate> _templates = [];
@@ -75,8 +76,9 @@ class MockStorageService implements StorageService {
   Future<void> importData(Map<String, dynamic> data) async {}
 }
 
-/// Mock NotificationService that does nothing
-class MockNotificationService implements NotificationService {
+/// Mock NotificationService that does nothing.
+/// Extends the real class so methods added later are inherited, not missing.
+class MockNotificationService extends NotificationService {
   @override
   Future<void> init() async {}
 
