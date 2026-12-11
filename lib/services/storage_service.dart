@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../models/board.dart';
 import '../models/task.dart';
@@ -11,13 +13,28 @@ class StorageService {
   static const String _tasksBoxName = 'tasks';
   static const String _settingsBoxName = 'settings';
   static const String _templatesBoxName = 'templates';
-  
+
   static const int CURRENT_SCHEMA_VERSION = 2;
 
   late Box _boardBox;
   late Box _tasksBox;
   late Box _settingsBox;
   late Box _templatesBox;
+
+  /// Point Hive at the app's private storage. Call once before [init].
+  ///
+  /// Hive.initFlutter() would use the documents directory, which on Windows
+  /// and Linux is the user's Documents folder. The application support
+  /// directory is private to the app instead. On web Hive uses IndexedDB
+  /// and needs no path.
+  static Future<void> initHive() async {
+    if (kIsWeb) {
+      await Hive.initFlutter();
+      return;
+    }
+    final directory = await getApplicationSupportDirectory();
+    Hive.init(directory.path);
+  }
 
   /// Initialize Hive boxes
   Future<void> init() async {
