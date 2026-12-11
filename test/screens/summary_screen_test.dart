@@ -18,11 +18,50 @@ Task _task(
       currentStreak: streak,
     );
 
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/// The label expected for the week holding the calendar date of [local].
+/// Worked out in UTC, where every day is 24 hours long, so it does not
+/// depend on the host time zone.
+String _expectedWeekLabel(DateTime local) {
+  final day = DateTime.utc(local.year, local.month, local.day);
+  final sunday = day.subtract(Duration(days: day.weekday % 7));
+  final saturday = sunday.add(const Duration(days: 6));
+  return '${_months[sunday.month - 1]} ${sunday.day} - '
+      '${_months[saturday.month - 1]} ${saturday.day}';
+}
+
+/// Local dates in [year] after which the host time zone has a different UTC
+/// offset, that is, its daylight saving changes. Empty for zones without
+/// daylight saving, such as UTC.
+List<DateTime> _offsetChanges(int year) {
+  final changes = <DateTime>[];
+  for (var day = DateTime(year);
+      day.year == year;
+      day = DateTime(day.year, day.month, day.day + 1)) {
+    final next = DateTime(day.year, day.month, day.day + 1);
+    if (day.timeZoneOffset != next.timeZoneOffset) changes.add(day);
+  }
+  return changes;
+}
+
 void main() {
   group('SummaryScreen.weekRangeLabel', () {
-    // These cases sit next to the 2026 daylight saving changes. In a zone
-    // that observes them (the suite's default zone does), counting back in
-    // 24-hour steps lands on the wrong day.
+    // In US zones these dates sit next to the 2026 daylight saving changes.
+    // The group below covers the changes of whatever zone the host uses.
     test('Wednesday after the spring change starts on Sunday', () {
       expect(
         SummaryScreen.weekRangeLabel(DateTime(2026, 3, 11, 0, 30)),
@@ -54,6 +93,51 @@ void main() {
         'Dec 13 - Dec 19',
       );
     });
+  });
+
+  group('SummaryScreen.weekRangeLabel across daylight saving changes', () {
+    // Counting back in 24-hour steps only goes wrong next to a daylight
+    // saving change, and Dart takes local time from the host, so this test
+    // finds the host zone's own changes. In a zone without any (a UTC
+    // build agent, for example) it is skipped, not passed: run it there
+    // with TZ=America/New_York (Linux and macOS).
+    final changes = _offsetChanges(2026);
+
+    test(
+      'every day of the weeks around each change, near both midnights',
+      () {
+        for (final change in changes) {
+          for (var offset = -7; offset <= 7; offset++) {
+            for (final (hour, minute) in [
+              (0, 0),
+              (0, 30),
+              (12, 0),
+              (23, 30),
+              (23, 59),
+            ]) {
+              final now = DateTime(
+                change.year,
+                change.month,
+                change.day + offset,
+                hour,
+                minute,
+              );
+              expect(
+                SummaryScreen.weekRangeLabel(now),
+                _expectedWeekLabel(now),
+                reason: '$now ${now.timeZoneName}',
+              );
+            }
+          }
+        }
+      },
+      skip: changes.isEmpty
+          ? 'The host time zone has no daylight saving change in 2026. '
+              'Run with one that has, for example: '
+              'TZ=America/New_York flutter test '
+              'test/screens/summary_screen_test.dart'
+          : false,
+    );
   });
 
   group('SummaryScreen streak labels', () {
