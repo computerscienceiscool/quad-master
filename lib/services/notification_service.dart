@@ -273,8 +273,13 @@ class NotificationService {
     );
   }
 
-  /// Show streak celebration notification
-  Future<void> showStreakNotification(String taskName, int streak) async {
+  /// Show streak celebration notification. [weekly] marks a streak counted
+  /// in weeks rather than days.
+  Future<void> showStreakNotification(
+    String taskName,
+    int streak, {
+    bool weekly = false,
+  }) async {
     const androidDetails = AndroidNotificationDetails(
       'quad_master_celebrations',
       'Celebrations',
@@ -300,9 +305,11 @@ class NotificationService {
     else if (streak >= 14) emoji = '⭐';
     else if (streak >= 7) emoji = '💪';
 
+    final unit = weekly ? 'Week' : 'Day';
+
     await _notifications.show(
       99, // Special ID for celebrations
-      '$emoji $streak Day Streak!',
+      '$emoji $streak $unit Streak!',
       '"$taskName" - You\'re on fire!',
       details,
     );

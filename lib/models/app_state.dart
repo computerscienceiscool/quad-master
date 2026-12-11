@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -445,7 +446,8 @@ class AppState extends ChangeNotifier {
     final streak = task.currentStreak;
     if (_streakMilestones.contains(streak)) {
       HapticFeedback.heavyImpact();
-      _showStreakNotification(task.name, streak);
+      _showStreakNotification(task.name, streak,
+          weekly: task.frequency == TaskFrequency.weekly);
     }
 
     await _save({_StoredPart.tasks});
@@ -479,9 +481,12 @@ class AppState extends ChangeNotifier {
     _lastCompletedTask = null;
   }
 
-  void _showStreakNotification(String taskName, int streak) {
-    _notifications.showStreakNotification(taskName, streak).catchError(
-        (Object e) => debugPrint('AppState: streak notification failed: $e'));
+  void _showStreakNotification(String taskName, int streak,
+      {required bool weekly}) {
+    _notifications
+        .showStreakNotification(taskName, streak, weekly: weekly)
+        .catchError((Object e) =>
+            debugPrint('AppState: streak notification failed: $e'));
   }
 
   /// Undo last completion. Puts back the completion state from before it
@@ -572,15 +577,17 @@ class AppState extends ChangeNotifier {
     final task = _tasks[index];
 
     // Get completions in last 30 days
-    final thirtyDaysAgo = DateTime.now().subtract(const Duration(days: 30));
+    final now = _now();
+    final thirtyDaysAgo = DateTime(now.year, now.month, now.day - 30,
+        now.hour, now.minute, now.second);
     final recentCompletions = task.getCompletionsInPeriod(
       thirtyDaysAgo,
-      DateTime.now(),
+      now,
     );
 
     return {
       'currentStreak': task.currentStreak,
-      'totalCompletions': task.completionHistory.length,
+      'totalCompletions': task.totalCompletions,
       'recentCompletions': recentCompletions,
       'lastCompleted': task.lastCompletedDate,
     };
@@ -743,7 +750,16 @@ class AppState extends ChangeNotifier {
 
   // ============ Weekly Summary ============
 
-  /// Get completion stats for a quadrant
+  /// Get completion stats for a quadrant for the week so far (weeks start
+  /// on Sunday).
+  ///
+  /// 'dailyCompleted' and 'dailyTotal' count task-days: the days this week,
+  /// today included, on which each daily task was completed, out of the
+  /// number of daily tasks times the days so far. 'weeklyCompleted' counts
+  /// weekly tasks done this week, out of 'weeklyTotal'. 'averageStreak' and
+  /// 'bestStreak' are for daily tasks, in days, the same as
+  /// 'averageDailyStreak' and 'bestDailyStreak'. 'averageWeeklyStreak' and
+  /// 'bestWeeklyStreak' are for weekly tasks, in weeks.
   Map<String, dynamic> getQuadrantStats(String quadrantId) {
     final quadrantTasks =
         _tasks.where((t) => t.quadrantId == quadrantId).toList();
@@ -754,45 +770,65 @@ class AppState extends ChangeNotifier {
         .where((t) => t.frequency == TaskFrequency.weekly)
         .toList();
 
-    final dailyCompleted = dailyTasks.where((t) => t.isCompleted).length;
+    // Days of this week so far, today included (Sunday is day 1)
+    final now = _now();
+    final weekStart = Task.startOfWeek(now);
+    final daysSoFar = Task.startOfDay(now).weekday % 7 + 1;
+
+    final dailyCompleted = dailyTasks.fold<int>(
+        0, (sum, t) => sum + t.completionDaysBetween(weekStart, now));
     final weeklyCompleted = weeklyTasks.where((t) => t.isCompleted).length;
     
-    // Calculate average streak
-    final streaks = quadrantTasks.map((t) => t.currentStreak).toList();
-    final avgStreak = streaks.isEmpty ? 0 : 
-        streaks.reduce((a, b) => a + b) / streaks.length;
-    
-    // Get best streak
-    final bestStreak = streaks.isEmpty ? 0 : streaks.reduce((a, b) => a > b ? a : b);
+    final dailyStreaks = dailyTasks.map((t) => t.currentStreak).toList();
+    final weeklyStreaks = weeklyTasks.map((t) => t.currentStreak).toList();
 
     return {
-      'dailyTotal': dailyTasks.length,
+      'dailyTotal': dailyTasks.length * daysSoFar,
       'dailyCompleted': dailyCompleted,
       'weeklyTotal': weeklyTasks.length,
       'weeklyCompleted': weeklyCompleted,
-      'averageStreak': avgStreak.round(),
-      'bestStreak': bestStreak,
+      'averageStreak': _averageStreak(dailyStreaks),
+      'bestStreak': _bestStreak(dailyStreaks),
+      'averageDailyStreak': _averageStreak(dailyStreaks),
+      'bestDailyStreak': _bestStreak(dailyStreaks),
+      'averageWeeklyStreak': _averageStreak(weeklyStreaks),
+      'bestWeeklyStreak': _bestStreak(weeklyStreaks),
     };
   }
 
+  static int _averageStreak(List<int> streaks) => streaks.isEmpty
+      ? 0
+      : (streaks.reduce((a, b) => a + b) / streaks.length).round();
+
+  static int _bestStreak(List<int> streaks) =>
+      streaks.isEmpty ? 0 : streaks.reduce(math.max);
+
   // ============ Sharing ============
 
-  /// Generate shareable text for a quadrant's tasks
+  /// One task in share text: a checked box when it is done this day or
+  /// week, then its name and streak
+  String _shareLine(Task t) {
+    final box = t.isCompleted ? '☑' : '☐';
+    final streak = t.currentStreak > 0 ? ' 🔥${t.currentStreak}' : '';
+    return '$box ${t.name}$streak';
+  }
+
+  /// Generate shareable text for a quadrant's tasks. Returns an empty string
+  /// when there is nothing to share.
   String getShareableText(String quadrantId, TaskFrequency frequency) {
     final quadrant = _board?.getQuadrant(quadrantId);
     if (quadrant == null) return '';
 
+    final tasks = _tasks
+        .where((t) => t.quadrantId == quadrantId && t.frequency == frequency)
+        .toList();
+    if (tasks.isEmpty) return '';
+
     final frequencyName =
         frequency == TaskFrequency.daily ? 'Daily' : 'Weekly';
-    final taskList = _tasks
-        .where((t) => t.quadrantId == quadrantId && t.frequency == frequency)
-        .map((t) {
-          final streak = t.currentStreak > 0 ? ' 🔥${t.currentStreak}' : '';
-          return '☐ ${t.name}$streak';
-        })
-        .join('\n');
+    final taskList = tasks.map(_shareLine).join('\n');
 
-    return '${quadrant.name} - $frequencyName Tasks\n\n$taskList\n\n— Quad Master';
+    return '${quadrant.name} - $frequencyName Tasks\n\n$taskList\n\n- Quad Master';
   }
 
   /// Generate shareable text for entire board
@@ -811,22 +847,17 @@ class AppState extends ChangeNotifier {
           .where((t) =>
               t.quadrantId == quadrant.id &&
               t.frequency == TaskFrequency.daily)
-          .map((t) {
-            final streak = t.currentStreak > 0 ? ' 🔥${t.currentStreak}' : '';
-            return '  ☐ ${t.name}$streak';
-          })
+          .map((t) => '  ${_shareLine(t)}')
           .join('\n');
 
       final weeklyTasks = _tasks
           .where((t) =>
               t.quadrantId == quadrant.id &&
               t.frequency == TaskFrequency.weekly)
-          .map((t) {
-            final streak = t.currentStreak > 0 ? ' 🔥${t.currentStreak}' : '';
-            return '  ☐ ${t.name}$streak';
-          })
+          .map((t) => '  ${_shareLine(t)}')
           .join('\n');
 
+      // Sections without tasks are left out
       if (dailyTasks.isNotEmpty) {
         buffer.writeln('Daily:');
         buffer.writeln(dailyTasks);
@@ -838,7 +869,7 @@ class AppState extends ChangeNotifier {
       }
     }
 
-    buffer.writeln('\n— Quad Master');
+    buffer.writeln('\n- Quad Master');
     return buffer.toString();
   }
 }

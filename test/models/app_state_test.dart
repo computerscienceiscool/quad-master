@@ -151,7 +151,8 @@ class MockStorageService extends StorageService {
 /// Extends the real class so methods added later are inherited, not missing.
 class MockNotificationService extends NotificationService {
   final List<String> log = [];
-  final List<({String taskName, int streak})> streakNotifications = [];
+  final List<({String taskName, int streak, bool weekly})>
+      streakNotifications = [];
 
   /// While set, scheduleAllReminders waits for it after logging the call.
   Completer<void>? scheduleGate;
@@ -211,8 +212,13 @@ class MockNotificationService extends NotificationService {
   Future<void> cancelAll() async => log.add('cancelAll');
 
   @override
-  Future<void> showStreakNotification(String taskName, int streak) async {
-    streakNotifications.add((taskName: taskName, streak: streak));
+  Future<void> showStreakNotification(
+    String taskName,
+    int streak, {
+    bool weekly = false,
+  }) async {
+    streakNotifications
+        .add((taskName: taskName, streak: streak, weekly: weekly));
   }
 
   @override
@@ -1206,10 +1212,216 @@ void main() {
 
         final stats = appState.getQuadrantStats(q1);
 
-        expect(stats['dailyTotal'], 2);
+        // Wednesday: 4 days of the week so far for each daily task
+        expect(stats['dailyTotal'], 8);
         expect(stats['dailyCompleted'], 1);
         expect(stats['weeklyTotal'], 1);
         expect(stats['weeklyCompleted'], 0);
+      });
+
+      test('daily figures count task-days this week from history', () async {
+        await start(board: testBoard(), tasks: [
+          // Done Sunday, Monday (twice) and Tuesday, not yet today.
+          storedTask('d1', history: [
+            DateTime(2026, 1, 4, 8),
+            DateTime(2026, 1, 5, 8),
+            DateTime(2026, 1, 5, 20),
+            DateTime(2026, 1, 6, 8),
+          ], currentStreak: 3, lastCompletedDate: DateTime(2026, 1, 6, 8)),
+          // Done last Saturday, which is not this week, and today.
+          storedTask('d2',
+              isCompleted: true,
+              completedAt: DateTime(2026, 1, 7, 9),
+              history: [DateTime(2026, 1, 3), DateTime(2026, 1, 7, 9)],
+              currentStreak: 1,
+              lastCompletedDate: DateTime(2026, 1, 7, 9)),
+          storedTask('other', quadrantId: 'q2', history: [
+            DateTime(2026, 1, 5),
+          ], lastCompletedDate: DateTime(2026, 1, 5)),
+        ]);
+
+        final stats = appState.getQuadrantStats('q1');
+
+        expect(stats['dailyTotal'], 8);
+        expect(stats['dailyCompleted'], 4);
+      });
+
+      test('on Sunday the daily figures cover today only', () async {
+        clock = DateTime(2026, 1, 11, 18);
+        await start(board: testBoard(), tasks: [
+          storedTask('d1', history: [DateTime(2026, 1, 10)]),
+          storedTask('d2',
+              isCompleted: true,
+              completedAt: DateTime(2026, 1, 11, 9),
+              history: [DateTime(2026, 1, 11, 9)],
+              currentStreak: 1,
+              lastCompletedDate: DateTime(2026, 1, 11, 9)),
+        ]);
+
+        final stats = appState.getQuadrantStats('q1');
+
+        expect(stats['dailyTotal'], 2);
+        expect(stats['dailyCompleted'], 1);
+      });
+
+      test('weekly figures count weekly tasks done this week', () async {
+        await start(board: testBoard(), tasks: [
+          storedTask('w1',
+              frequency: TaskFrequency.weekly,
+              isCompleted: true,
+              completedAt: DateTime(2026, 1, 5),
+              history: [DateTime(2026, 1, 5)],
+              currentStreak: 1,
+              lastCompletedDate: DateTime(2026, 1, 5)),
+          storedTask('w2', frequency: TaskFrequency.weekly),
+        ]);
+
+        final stats = appState.getQuadrantStats('q1');
+
+        expect(stats['weeklyTotal'], 2);
+        expect(stats['weeklyCompleted'], 1);
+      });
+
+      test('day and week streaks are reported separately', () async {
+        await start(board: testBoard(), tasks: [
+          storedTask('d30',
+              history: [DateTime(2026, 1, 6)],
+              currentStreak: 30,
+              lastCompletedDate: DateTime(2026, 1, 6)),
+          storedTask('d10',
+              history: [DateTime(2026, 1, 6)],
+              currentStreak: 10,
+              lastCompletedDate: DateTime(2026, 1, 6)),
+          storedTask('w2',
+              frequency: TaskFrequency.weekly,
+              history: [DateTime(2026, 1, 1)],
+              currentStreak: 2,
+              lastCompletedDate: DateTime(2026, 1, 1)),
+          storedTask('w5',
+              frequency: TaskFrequency.weekly,
+              history: [DateTime(2026, 1, 1)],
+              currentStreak: 5,
+              lastCompletedDate: DateTime(2026, 1, 1)),
+        ]);
+
+        final stats = appState.getQuadrantStats('q1');
+
+        expect(stats['averageStreak'], 20);
+        expect(stats['bestStreak'], 30);
+        expect(stats['averageDailyStreak'], 20);
+        expect(stats['bestDailyStreak'], 30);
+        expect(stats['averageWeeklyStreak'], 4);
+        expect(stats['bestWeeklyStreak'], 5);
+      });
+
+      test('an empty quadrant reports zeros', () async {
+        await start(board: testBoard());
+
+        final stats = appState.getQuadrantStats('q3');
+
+        expect(stats.values, everyElement(0));
+        expect(stats.keys, containsAll(<String>[
+          'dailyTotal', 'dailyCompleted', 'weeklyTotal', 'weeklyCompleted',
+          'averageStreak', 'bestStreak', 'averageDailyStreak',
+          'bestDailyStreak', 'averageWeeklyStreak', 'bestWeeklyStreak',
+        ]));
+      });
+
+      test('getTaskStats reports totalCompletions beyond the history',
+          () async {
+        await start(board: testBoard(), tasks: [
+          storedTask('t1',
+              history: [DateTime(2026, 1, 6)],
+              currentStreak: 1,
+              lastCompletedDate: DateTime(2026, 1, 6),
+              totalCompletions: 250),
+        ]);
+
+        expect(appState.getTaskStats('t1')!['totalCompletions'], 250);
+      });
+    });
+
+    group('streak milestones', () {
+      test('a daily milestone is announced in days', () async {
+        await start(board: testBoard(), tasks: [
+          storedTask('t1',
+              name: 'Stretch',
+              history: [DateTime(2026, 1, 6)],
+              currentStreak: 6,
+              lastCompletedDate: DateTime(2026, 1, 6)),
+        ]);
+
+        await appState.completeTask('t1');
+
+        expect(mockNotifications.streakNotifications,
+            [(taskName: 'Stretch', streak: 7, weekly: false)]);
+      });
+
+      test('a weekly milestone is announced in weeks', () async {
+        await start(board: testBoard(), tasks: [
+          storedTask('w1',
+              name: 'Plan week',
+              frequency: TaskFrequency.weekly,
+              history: [DateTime(2026, 1, 1)],
+              currentStreak: 6,
+              lastCompletedDate: DateTime(2026, 1, 1)),
+        ]);
+
+        await appState.completeTask('w1');
+
+        expect(mockNotifications.streakNotifications,
+            [(taskName: 'Plan week', streak: 7, weekly: true)]);
+      });
+    });
+
+    group('sharing', () {
+      setUp(() async {
+        await start(board: testBoard(), tasks: [
+          storedTask('d1', name: 'Run'),
+          storedTask('d2',
+              name: 'Read',
+              history: [DateTime(2026, 1, 6)],
+              currentStreak: 2,
+              lastCompletedDate: DateTime(2026, 1, 6)),
+          storedTask('w1', name: 'Review', frequency: TaskFrequency.weekly),
+        ]);
+        await appState.completeTask('d2');
+      });
+
+      test('a list marks completed tasks as done', () {
+        final text = appState.getShareableText('q1', TaskFrequency.daily);
+
+        expect(text, 'Work - Daily Tasks\n\n'
+            '\u2610 Run\n'
+            '\u2611 Read \u{1F525}3\n\n'
+            '- Quad Master');
+      });
+
+      test('an empty list has nothing to share', () {
+        expect(appState.getShareableText('q2', TaskFrequency.weekly), '');
+      });
+
+      test('the board marks completed tasks and leaves out empty sections',
+          () {
+        final text = appState.getShareableBoardText();
+
+        expect(text, contains('Work\n'));
+        expect(text, contains('Daily:\n  \u2610 Run\n  \u2611 Read \u{1F525}3\n'));
+        expect(text, contains('Weekly:\n  \u2610 Review\n'));
+        // Health has no tasks, so it has no Daily or Weekly section.
+        expect(text, contains('Health\n${'-' * 20}\n\nPersonal'));
+        expect(text, endsWith('\n- Quad Master\n'));
+      });
+
+      test('share text has no em dashes', () {
+        final texts = [
+          appState.getShareableText('q1', TaskFrequency.daily),
+          appState.getShareableBoardText(),
+        ];
+
+        for (final text in texts) {
+          expect(text, isNot(contains('\u2014')));
+        }
       });
     });
   });
