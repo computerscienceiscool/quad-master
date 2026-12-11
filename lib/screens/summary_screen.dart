@@ -128,7 +128,7 @@ class SummaryScreen extends StatelessWidget {
                               'Best ${streak.label} Streak: '
                               '${streak.length(streak.best)}',
                               style: TextStyle(
-                                color: textColor.withValues(alpha: 0.9),
+                                color: textColor,
                                 fontSize: 14,
                                 fontWeight: FontWeight.w500,
                               ),

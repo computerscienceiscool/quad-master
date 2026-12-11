@@ -2,6 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quad_master/models/board.dart';
+import 'package:quad_master/models/quadrant.dart';
+import 'package:quad_master/models/task.dart';
 import 'package:quad_master/screens/summary_screen.dart';
 import 'package:quad_master/utils/color_utils.dart';
 
@@ -81,4 +84,73 @@ void main() {
     final title = tester.widget<Text>(find.text('Personal'));
     expect(title.style?.color, Colors.black);
   });
+
+  // Four palette colours per board, so three boards cover the palette.
+  for (var first = 0; first < ColorUtils.quadrantColors.length; first += 4) {
+    final colors = ColorUtils.quadrantColors.sublist(first, first + 4);
+
+    testWidgets(
+        'summary card text reaches 4.5:1 on palette colours '
+        '${first + 1} to ${first + 4}', (tester) async {
+      final board = Board(
+        id: 'board',
+        name: 'My Board',
+        quadrants: [
+          for (var i = 0; i < 4; i++)
+            Quadrant(id: 'q$i', name: 'Quadrant $i', color: colors[i]),
+        ],
+      );
+      await pumpScreen(
+        tester,
+        const SummaryScreen(),
+        storage: FakeStorageService(
+          board: board,
+          tasks: [
+            for (var i = 0; i < 4; i++)
+              Task(
+                id: 't$i',
+                quadrantId: 'q$i',
+                name: 'Task $i',
+                frequency: TaskFrequency.daily,
+                currentStreak: 2,
+              ),
+          ],
+        ),
+        // Tall enough that every card is built.
+        size: const Size(800, 3000),
+      );
+
+      final headerTexts = [
+        for (var i = 0; i < 4; i++) find.text('Quadrant $i'),
+        find.textContaining('Best Daily Streak'),
+      ];
+      var checked = 0;
+      for (final finder in headerTexts) {
+        for (final element in finder.evaluate()) {
+          final text = element.widget as Text;
+          final header = tester.widget<Container>(
+            find
+                .ancestor(
+                  of: find.byWidget(text),
+                  matching: find.byWidgetPredicate((widget) =>
+                      widget is Container &&
+                      widget.decoration is BoxDecoration &&
+                      (widget.decoration as BoxDecoration).color != null),
+                )
+                .first,
+          );
+          final background = (header.decoration as BoxDecoration).color!;
+          // What is painted: the text colour composited over the header.
+          final painted = Color.alphaBlend(text.style!.color!, background);
+          expect(
+            _contrast(painted, background),
+            greaterThanOrEqualTo(4.5),
+            reason: '"${text.data}" on $background',
+          );
+          checked++;
+        }
+      }
+      expect(checked, 8);
+    });
+  }
 }
