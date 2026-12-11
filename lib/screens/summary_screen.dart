@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/app_state.dart';
+import '../models/task.dart';
 
 class SummaryScreen extends StatelessWidget {
   const SummaryScreen({super.key});
@@ -35,7 +38,7 @@ class SummaryScreen extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            _getWeekRange(),
+            weekRangeLabel(DateTime.now()),
             style: TextStyle(
               color: Colors.grey[600],
             ),
@@ -46,6 +49,8 @@ class SummaryScreen extends StatelessWidget {
           // Stats for each quadrant
           ...board.quadrants.map((quadrant) {
             final stats = appState.getQuadrantStats(quadrant.id);
+            final quadrantTasks =
+                appState.tasks.where((t) => t.quadrantId == quadrant.id);
 
             return _buildQuadrantCard(
               name: quadrant.name,
@@ -55,8 +60,10 @@ class SummaryScreen extends StatelessWidget {
               dailyTotal: stats['dailyTotal'],
               weeklyCompleted: stats['weeklyCompleted'],
               weeklyTotal: stats['weeklyTotal'],
-              averageStreak: stats['averageStreak'],
-              bestStreak: stats['bestStreak'],
+              streaks: [
+                _StreakSummary.of(quadrantTasks, TaskFrequency.daily),
+                _StreakSummary.of(quadrantTasks, TaskFrequency.weekly),
+              ],
             );
           }),
         ],
@@ -72,8 +79,7 @@ class SummaryScreen extends StatelessWidget {
     required int dailyTotal,
     required int weeklyCompleted,
     required int weeklyTotal,
-    required int averageStreak,
-    required int bestStreak,
+    required List<_StreakSummary> streaks,
   }) {
     // Calculate percentages (avoid division by zero)
     final dailyPercent = dailyTotal > 0 ? dailyCompleted / dailyTotal : 0.0;
@@ -106,27 +112,31 @@ class SummaryScreen extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                if (bestStreak > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Row(
-                      children: [
-                        Text(
-                          _getStreakEmoji(bestStreak),
-                          style: const TextStyle(fontSize: 14),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Best Streak: $bestStreak days',
-                          style: TextStyle(
-                            color: textColor.withValues(alpha: 0.9),
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
+                for (final streak in streaks)
+                  if (streak.best > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        children: [
+                          Text(
+                            _getStreakEmoji(streak.best),
+                            style: const TextStyle(fontSize: 14),
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              'Best ${streak.label} Streak: '
+                              '${streak.length(streak.best)}',
+                              style: TextStyle(
+                                color: textColor.withValues(alpha: 0.9),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
               ],
             ),
           ),
@@ -157,7 +167,7 @@ class SummaryScreen extends StatelessWidget {
                 ),
 
                 // Streak info
-                if (averageStreak > 0) ...[
+                if (streaks.any((streak) => streak.average > 0)) ...[
                   const SizedBox(height: 16),
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -174,13 +184,21 @@ class SummaryScreen extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text(
-                            'Average Streak: $averageStreak ${averageStreak == 1 ? "day" : "days"}',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.grey[800],
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (final streak in streaks)
+                                if (streak.average > 0)
+                                  Text(
+                                    'Average ${streak.label} Streak: '
+                                    '${streak.length(streak.average)}',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                      color: Colors.grey[800],
+                                    ),
+                                  ),
+                            ],
                           ),
                         ),
                       ],
@@ -241,11 +259,13 @@ class SummaryScreen extends StatelessWidget {
     return '🔥';
   }
 
-  String _getWeekRange() {
-    final now = DateTime.now();
-    // Get Sunday of this week
-    final sunday = now.subtract(Duration(days: now.weekday % 7));
-    final saturday = sunday.add(const Duration(days: 6));
+  /// The Sunday to Saturday week containing [now], such as "Mar 8 - Mar 14".
+  /// Uses calendar days, not 24-hour durations, so daylight saving changes
+  /// cannot shift it onto the wrong day.
+  static String weekRangeLabel(DateTime now) {
+    // Dart weekday: Mon=1 ... Sun=7, so weekday % 7 is days since Sunday.
+    final sunday = DateTime(now.year, now.month, now.day - now.weekday % 7);
+    final saturday = DateTime(sunday.year, sunday.month, sunday.day + 6);
 
     final months = [
       'Jan',
@@ -263,5 +283,38 @@ class SummaryScreen extends StatelessWidget {
     ];
 
     return '${months[sunday.month - 1]} ${sunday.day} - ${months[saturday.month - 1]} ${saturday.day}';
+  }
+}
+
+/// Best and average current streak of a quadrant's daily or weekly tasks.
+/// Kept apart because daily streaks count days and weekly streaks count weeks.
+class _StreakSummary {
+  const _StreakSummary(this.frequency, this.best, this.average);
+
+  factory _StreakSummary.of(Iterable<Task> tasks, TaskFrequency frequency) {
+    final streaks = tasks
+        .where((t) => t.frequency == frequency)
+        .map((t) => t.currentStreak)
+        .toList();
+    if (streaks.isEmpty) return _StreakSummary(frequency, 0, 0);
+
+    final total = streaks.reduce((a, b) => a + b);
+    return _StreakSummary(
+      frequency,
+      streaks.reduce(math.max),
+      (total / streaks.length).round(),
+    );
+  }
+
+  final TaskFrequency frequency;
+  final int best;
+  final int average;
+
+  String get label => frequency == TaskFrequency.daily ? 'Daily' : 'Weekly';
+
+  /// A streak length with its unit, such as "1 day" or "3 weeks".
+  String length(int count) {
+    final unit = frequency == TaskFrequency.daily ? 'day' : 'week';
+    return count == 1 ? '1 $unit' : '$count ${unit}s';
   }
 }
