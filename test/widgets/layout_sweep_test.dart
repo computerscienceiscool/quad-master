@@ -5,6 +5,7 @@ import 'package:quad_master/screens/daily_screen.dart';
 import 'package:quad_master/screens/home_screen.dart';
 import 'package:quad_master/screens/pillar_screen.dart';
 import 'package:quad_master/screens/weekly_screen.dart';
+import 'package:quad_master/widgets/undo_toast.dart';
 
 import 'test_harness.dart';
 
@@ -49,8 +50,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        appState.completeTask('d0');
+        await appState.completeTask('d0');
         await tester.pump();
+        expect(find.byType(UndoToast), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pump(const Duration(seconds: 5));
 
@@ -64,8 +66,9 @@ void main() {
         final appState =
             await pumpApp(tester, const DailyScreen(), storage: busyStorage());
         expect(tester.takeException(), isNull);
-        appState.completeTask('d1');
+        await appState.completeTask('d1');
         await tester.pump();
+        expect(find.byType(UndoToast), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pump(const Duration(seconds: 5));
 

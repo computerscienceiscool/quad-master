@@ -11,6 +11,7 @@ import '../models/task_template.dart';
 import '../widgets/task_item.dart';
 import '../widgets/add_task_field.dart';
 import '../widgets/focusable_tap_target.dart';
+import '../widgets/scroll_when_short.dart';
 import '../widgets/undo_toast.dart';
 
 class PillarScreen extends StatefulWidget {
@@ -43,150 +44,145 @@ class _PillarScreenState extends State<PillarScreen> {
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return Scaffold(
-      body: Stack(
+      body: Column(
         children: [
-          Column(
-            children: [
-              // Header and task list. When the space is too short for a
-              // fixed header (phone landscape with the keyboard up, or a very
-              // short window) they scroll together instead of overflowing.
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final header = _buildHeader(
-                      context,
-                      appState,
-                      quadrant,
-                      viewName,
-                      templates,
-                    );
-                    final emptyState = _buildEmptyState(
-                      context,
-                      appState,
-                      quadrant,
-                      viewName,
-                      templates,
-                    );
+          // Header and task list. When the space is too short for a
+          // fixed header (phone landscape with the keyboard up, or a very
+          // short window) they scroll together instead of overflowing.
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final header = _buildHeader(
+                  context,
+                  appState,
+                  quadrant,
+                  viewName,
+                  templates,
+                );
+                final emptyState = _buildEmptyState(
+                  context,
+                  appState,
+                  quadrant,
+                  viewName,
+                  templates,
+                );
 
-                    if (constraints.maxHeight >= _minFixedHeaderHeight(context)) {
-                      return Column(
-                        children: [
-                          header,
-                          Expanded(
-                            child: tasks.isEmpty
-                                ? _scrollableWhenShort(emptyState)
-                                : ListView.builder(
-                                    padding: const EdgeInsets.symmetric(vertical: 8),
-                                    itemCount: tasks.length,
-                                    itemBuilder: (context, index) => _buildTaskItem(
-                                      context,
-                                      appState,
-                                      quadrant,
-                                      tasks[index],
-                                    ),
-                                  ),
-                          ),
-                        ],
-                      );
-                    }
-
-                    return CustomScrollView(
-                      slivers: [
-                        SliverToBoxAdapter(child: header),
-                        if (tasks.isEmpty)
-                          SliverToBoxAdapter(child: emptyState)
-                        else
-                          SliverPadding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            sliver: SliverList(
-                              delegate: SliverChildBuilderDelegate(
-                                (context, index) => _buildTaskItem(
+                if (constraints.maxHeight >= _minFixedHeaderHeight(context)) {
+                  return Column(
+                    children: [
+                      header,
+                      Expanded(
+                        child: tasks.isEmpty
+                            ? ScrollWhenShort(child: emptyState)
+                            : ListView.builder(
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                itemCount: tasks.length,
+                                itemBuilder: (context, index) => _buildTaskItem(
                                   context,
                                   appState,
                                   quadrant,
                                   tasks[index],
                                 ),
-                                childCount: tasks.length,
                               ),
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-              ),
+                      ),
+                    ],
+                  );
+                }
 
-              // Add task field. Keyed so it keeps its text and focus while
-              // the rows around it come and go.
-              AddTaskField(
-                key: const ValueKey('add-task-field'),
-                onAdd: (name) => appState.addTask(
-                  widget.quadrantId,
-                  name,
-                  _currentView,
-                ),
-                onTemplateTap: templates.isNotEmpty
-                    ? () => _showTemplates(context, appState, templates)
-                    : null,
-              ),
-
-              // Footer toggle, hidden while the keyboard is up so the list
-              // keeps some room.
-              if (!keyboardOpen)
-                FocusableTapTarget(
-                  onTap: () => setState(() {
-                    _currentView = _currentView == TaskFrequency.daily
-                        ? TaskFrequency.weekly
-                        : TaskFrequency.daily;
-                  }),
-                  focusDecoration: BoxDecoration(
-                    border: Border.all(color: quadrant.textColor, width: 2),
-                  ),
-                  child: Container(
-                    color: Color.lerp(quadrant.color, Colors.black, 0.2),
-                    padding: EdgeInsets.only(
-                      bottom: MediaQuery.of(context).padding.bottom + 12,
-                      top: 12,
-                      left: 16,
-                      right: 16,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            '$otherView ${quadrant.name}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: quadrant.textColor,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w500,
+                return CustomScrollView(
+                  slivers: [
+                    SliverToBoxAdapter(child: header),
+                    if (tasks.isEmpty)
+                      SliverToBoxAdapter(child: emptyState)
+                    else
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        sliver: SliverList(
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) => _buildTaskItem(
+                              context,
+                              appState,
+                              quadrant,
+                              tasks[index],
                             ),
+                            childCount: tasks.length,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Icon(
-                          Icons.swap_horiz,
-                          color: quadrant.textColor,
-                          size: 20,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
+                      ),
+                  ],
+                );
+              },
+            ),
           ),
 
-          // Undo toast
+          // Undo toast, in the column so it never covers the add bar or
+          // the last rows, whatever the bottom inset.
           if (appState.lastCompletedTask != null)
-            Positioned(
-              bottom: 100,
-              left: 16,
-              right: 16,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: UndoToast(
                 taskName: appState.lastCompletedTask!.name,
                 onUndo: () => appState.undoComplete(),
+              ),
+            ),
+
+          // Add task field. Keyed so it keeps its text and focus while
+          // the rows around it come and go.
+          AddTaskField(
+            key: const ValueKey('add-task-field'),
+            onAdd: (name) => appState.addTask(
+              widget.quadrantId,
+              name,
+              _currentView,
+            ),
+            onTemplateTap: templates.isNotEmpty
+                ? () => _showTemplates(context, appState, templates)
+                : null,
+          ),
+
+          // Footer toggle, hidden while the keyboard is up so the list
+          // keeps some room.
+          if (!keyboardOpen)
+            FocusableTapTarget(
+              onTap: () => setState(() {
+                _currentView = _currentView == TaskFrequency.daily
+                    ? TaskFrequency.weekly
+                    : TaskFrequency.daily;
+              }),
+              focusDecoration: BoxDecoration(
+                border: Border.all(color: quadrant.textColor, width: 2),
+              ),
+              child: Container(
+                color: Color.lerp(quadrant.color, Colors.black, 0.2),
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.of(context).padding.bottom + 12,
+                  top: 12,
+                  left: 16,
+                  right: 16,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '$otherView ${quadrant.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: quadrant.textColor,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.swap_horiz,
+                      color: quadrant.textColor,
+                      size: 20,
+                    ),
+                  ],
+                ),
               ),
             ),
         ],
@@ -202,18 +198,6 @@ class _PillarScreenState extends State<PillarScreen> {
         24 +
         math.max(48.0, textScaler.scale(20) * 2.4);
     return header + textScaler.scale(120);
-  }
-
-  /// Centres [child] in the available space and scrolls if it does not fit.
-  Widget _scrollableWhenShort(Widget child) {
-    return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: constraints.maxHeight),
-          child: Center(child: child),
-        ),
-      ),
-    );
   }
 
   Widget _buildHeader(
