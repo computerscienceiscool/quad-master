@@ -14,8 +14,15 @@ import '../services/notification_service.dart';
 class AppState extends ChangeNotifier {
   final StorageService _storage;
   final NotificationService _notifications;
+  final DateTime Function() _now;
   final _uuid = const Uuid();
 
+  /// How long a completion can be undone
+  static const Duration undoWindow = Duration(seconds: 4);
+
+  static const List<int> _streakMilestones = [7, 14, 30, 50, 100];
+
+  bool _disposed = false;
   bool _isInitialized = false;
   Board? _board;
   List<Task> _tasks = [];
@@ -28,8 +35,27 @@ class AppState extends ChangeNotifier {
   // Cancellable timer for undo timeout
   Timer? _undoTimer;
 
-  AppState(this._storage, this._notifications) {
+  /// [now] supplies the current time (default: the system clock).
+  AppState(
+    this._storage,
+    this._notifications, {
+    DateTime Function() now = DateTime.now,
+  }) : _now = now {
     _init();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _undoTimer?.cancel();
+    _undoTimer = null;
+    super.dispose();
+  }
+
+  /// Notify listeners unless this state has been disposed. Saves and other
+  /// async work can finish after dispose.
+  void _notify() {
+    if (!_disposed) notifyListeners();
   }
 
   // Getters
@@ -60,7 +86,7 @@ class AppState extends ChangeNotifier {
 
   /// Reset tasks based on daily/weekly schedule
   void _resetTasksIfNeeded() {
-    final now = DateTime.now();
+    final now = _now();
     bool changed = false;
 
     for (final task in _tasks) {
@@ -205,60 +231,90 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Complete a task
+  /// Complete a task. A task that is already completed is left alone, so
+  /// repeated taps and retries count once.
   Future<void> completeTask(String taskId) async {
     final index = _tasks.indexWhere((t) => t.id == taskId);
     if (index == -1) return;
+    final task = _tasks[index];
+    if (task.isCompleted) return;
 
     // Haptic feedback for completion
     HapticFeedback.mediumImpact();
 
-    // Cancel any existing undo timer
-    _undoTimer?.cancel();
+    // Keep the state from before the completion for undo. The undo window
+    // starts now, before the save, so a completion made while this one is
+    // still saving replaces it cleanly.
+    _startUndoWindow(task.copyWith());
 
-    _lastCompletedTask = _tasks[index].copyWith();
-    _tasks[index].complete();
+    task.complete(now: _now());
     
     // Check for streak milestone and celebrate
-    final streak = _tasks[index].currentStreak;
-    if (streak == 7 || streak == 14 || streak == 30 || streak == 50 || streak == 100) {
+    final streak = task.currentStreak;
+    if (_streakMilestones.contains(streak)) {
       HapticFeedback.heavyImpact();
-      _notifications.showStreakNotification(_tasks[index].name, streak);
+      _showStreakNotification(task.name, streak);
     }
 
     await _storage.saveTasks(_tasks);
-    notifyListeners();
+    _notify();
 
     // Update notifications
     _scheduleReminders();
-
-    // Clear undo after 4 seconds
-    _undoTimer = Timer(const Duration(seconds: 4), () {
-      _lastCompletedTask = null;
-      _undoTimer = null;
-      notifyListeners();
-    });
   }
 
-  /// Undo last completion
-  Future<void> undoComplete() async {
-    if (_lastCompletedTask == null) return;
+  /// Offer undo for [snapshot] for [undoWindow], replacing any earlier undo
+  void _startUndoWindow(Task snapshot) {
+    _undoTimer?.cancel();
+    _lastCompletedTask = snapshot;
 
-    final index = _tasks.indexWhere((t) => t.id == _lastCompletedTask!.id);
-    if (index == -1) return;
+    late final Timer timer;
+    timer = Timer(undoWindow, () {
+      // Only clear the undo this timer was started for
+      if (!identical(_undoTimer, timer)) return;
+      _undoTimer = null;
+      if (identical(_lastCompletedTask, snapshot)) {
+        _lastCompletedTask = null;
+        _notify();
+      }
+    });
+    _undoTimer = timer;
+  }
 
-    // Cancel undo timer
+  void _clearUndo() {
     _undoTimer?.cancel();
     _undoTimer = null;
+    _lastCompletedTask = null;
+  }
+
+  void _showStreakNotification(String taskName, int streak) {
+    _notifications.showStreakNotification(taskName, streak).catchError(
+        (Object e) => debugPrint('AppState: streak notification failed: $e'));
+  }
+
+  /// Undo last completion. Puts back the completion state from before it
+  /// was completed, rather than recalculating it from history that saves
+  /// trim to 90 days. The task keeps its current name.
+  Future<void> undoComplete() async {
+    final snapshot = _lastCompletedTask;
+    if (snapshot == null) return;
+
+    // Cancel undo timer
+    _clearUndo();
+
+    final index = _tasks.indexWhere((t) => t.id == snapshot.id);
+    if (index == -1) {
+      _notify();
+      return;
+    }
 
     // Light haptic for undo
     HapticFeedback.lightImpact();
 
-    _tasks[index].uncomplete();
-    _lastCompletedTask = null;
+    _tasks[index].restoreCompletionFrom(snapshot);
 
     await _storage.saveTasks(_tasks);
-    notifyListeners();
+    _notify();
     
     // Update notifications
     _scheduleReminders();
@@ -266,10 +322,8 @@ class AppState extends ChangeNotifier {
 
   /// Clear the undo state (call when navigating away)
   void clearUndoState() {
-    _undoTimer?.cancel();
-    _undoTimer = null;
-    _lastCompletedTask = null;
-    notifyListeners();
+    _clearUndo();
+    _notify();
   }
 
   /// Update a task
@@ -287,7 +341,8 @@ class AppState extends ChangeNotifier {
   Future<void> deleteTask(String taskId) async {
     // Light haptic for delete
     HapticFeedback.lightImpact();
-    
+
+    if (_lastCompletedTask?.id == taskId) _clearUndo();
     _tasks.removeWhere((t) => t.id == taskId);
     await _storage.saveTasks(_tasks);
     notifyListeners();

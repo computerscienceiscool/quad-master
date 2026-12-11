@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quad_master/models/app_state.dart';
@@ -10,12 +12,26 @@ import 'package:quad_master/services/notification_service.dart';
 
 /// Mock StorageService that stores data in memory.
 /// Extends the real class so methods added later are inherited, not missing.
+/// Tasks are stored as JSON copies, and history is trimmed on save as the
+/// real service does, so memory and "disk" can be told apart.
 class MockStorageService extends StorageService {
+  MockStorageService({DateTime Function()? now}) : _now = now ?? DateTime.now;
+
+  final DateTime Function() _now;
   Board? _board;
-  List<Task> _tasks = [];
+  List<Map<String, dynamic>> _tasks = [];
   List<TaskTemplate> _templates = [];
   TimeOfDay _reminderTime = const TimeOfDay(hour: 17, minute: 0);
   Map<String, dynamic> _notificationSettings = {};
+
+  /// While set, saveTasks waits for it before storing anything.
+  Completer<void>? saveGate;
+  int saveTasksCalls = 0;
+
+  /// Tasks as they were last saved.
+  List<Task> get storedTasks => _tasks.map(Task.fromJson).toList();
+  set storedTasks(List<Task> tasks) =>
+      _tasks = tasks.map((t) => t.toJson()).toList();
 
   @override
   Future<void> init() async {}
@@ -30,10 +46,17 @@ class MockStorageService extends StorageService {
   Future<void> deleteBoard() async => _board = null;
 
   @override
-  Future<void> saveTasks(List<Task> tasks) async => _tasks = List.from(tasks);
+  Future<void> saveTasks(List<Task> tasks) async {
+    saveTasksCalls++;
+    if (saveGate != null) await saveGate!.future;
+    for (final task in tasks) {
+      task.cleanupOldHistory(now: _now());
+    }
+    _tasks = tasks.map((t) => t.toJson()).toList();
+  }
 
   @override
-  Future<List<Task>> loadTasks() async => List.from(_tasks);
+  Future<List<Task>> loadTasks() async => storedTasks;
 
   @override
   Future<void> deleteTasks() async => _tasks = [];
@@ -76,9 +99,12 @@ class MockStorageService extends StorageService {
   Future<void> importData(Map<String, dynamic> data) async {}
 }
 
-/// Mock NotificationService that does nothing.
+/// Mock NotificationService that records what it is asked to do.
 /// Extends the real class so methods added later are inherited, not missing.
 class MockNotificationService extends NotificationService {
+  final List<String> log = [];
+  final List<({String taskName, int streak})> streakNotifications = [];
+
   @override
   Future<void> init() async {}
 
@@ -93,13 +119,17 @@ class MockNotificationService extends NotificationService {
     int remainingDailyTasks,
     List<Quadrant> quadrants,
     List<Task> allTasks,
-  ) async {}
+  ) async {
+    log.add('schedule $remainingDailyTasks');
+  }
 
   @override
-  Future<void> cancelAll() async {}
+  Future<void> cancelAll() async => log.add('cancelAll');
 
   @override
-  Future<void> showStreakNotification(String taskName, int streak) async {}
+  Future<void> showStreakNotification(String taskName, int streak) async {
+    streakNotifications.add((taskName: taskName, streak: streak));
+  }
 
   @override
   Future<void> showTestNotification() async {}
@@ -114,20 +144,82 @@ List<Quadrant> createTestQuadrants() {
   ];
 }
 
+Board testBoard() =>
+    Board(id: 'b1', name: 'Test', quadrants: createTestQuadrants());
+
+/// Let pending microtasks and zero-length timers run.
+Future<void> settle() async {
+  for (var i = 0; i < 5; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+/// A stored task for seeding the mock storage.
+Task storedTask(
+  String id, {
+  String quadrantId = 'q1',
+  String name = 'Task',
+  TaskFrequency frequency = TaskFrequency.daily,
+  bool isCompleted = false,
+  DateTime? completedAt,
+  List<DateTime>? history,
+  int currentStreak = 0,
+  DateTime? lastCompletedDate,
+  int? totalCompletions,
+}) =>
+    Task(
+      id: id,
+      quadrantId: quadrantId,
+      name: name,
+      frequency: frequency,
+      isCompleted: isCompleted,
+      completedAt: completedAt,
+      completionHistory: history,
+      currentStreak: currentStreak,
+      lastCompletedDate: lastCompletedDate,
+      totalCompletions: totalCompletions,
+    );
+
+/// [count] consecutive days ending on [lastDay], one completion each at noon.
+List<DateTime> consecutiveDays(DateTime lastDay, int count) => [
+      for (var i = count - 1; i >= 0; i--)
+        DateTime(lastDay.year, lastDay.month, lastDay.day - i, 12),
+    ];
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  // Wednesday 7 January 2026, 10:00. The week started on Sunday 4 January.
+  late DateTime clock;
   late MockStorageService mockStorage;
   late MockNotificationService mockNotifications;
   late AppState appState;
 
+  /// Seed storage, then start a fresh AppState on it.
+  Future<AppState> start({
+    Board? board,
+    List<Task> tasks = const [],
+  }) async {
+    appState.dispose();
+    if (board != null) await mockStorage.saveBoard(board);
+    mockStorage.storedTasks = tasks;
+    appState = AppState(mockStorage, mockNotifications, now: () => clock);
+    await settle();
+    return appState;
+  }
+
   setUp(() async {
-    mockStorage = MockStorageService();
+    clock = DateTime(2026, 1, 7, 10);
+    mockStorage = MockStorageService(now: () => clock);
     mockNotifications = MockNotificationService();
-    appState = AppState(mockStorage, mockNotifications);
+    appState = AppState(mockStorage, mockNotifications, now: () => clock);
 
     // Wait for initialization
-    await Future.delayed(const Duration(milliseconds: 100));
+    await settle();
+  });
+
+  tearDown(() {
+    appState.dispose();
   });
 
   group('AppState', () {
@@ -346,6 +438,117 @@ void main() {
       });
     });
 
+    group('completion and undo', () {
+      test('undo restores a streak longer than the 90-day history', () async {
+        final yesterday = DateTime(2026, 1, 6, 12);
+        await start(board: testBoard(), tasks: [
+          storedTask('t1',
+              history: consecutiveDays(yesterday, 90),
+              currentStreak: 120,
+              lastCompletedDate: yesterday,
+              totalCompletions: 120),
+        ]);
+
+        await appState.completeTask('t1');
+        expect(appState.tasks.single.currentStreak, 121);
+        await appState.undoComplete();
+
+        final task = appState.tasks.single;
+        expect(task.isCompleted, false);
+        expect(task.completedAt, isNull);
+        expect(task.currentStreak, 120);
+        expect(task.lastCompletedDate, yesterday);
+        expect(task.totalCompletions, 120);
+        expect(mockStorage.storedTasks.single.currentStreak, 120);
+      });
+
+      test('undo puts back the exact state from before the completion',
+          () async {
+        // A stored streak the history alone would not give.
+        await start(board: testBoard(), tasks: [
+          storedTask('t1',
+              history: [DateTime(2026, 1, 5), DateTime(2026, 1, 6)],
+              currentStreak: 6,
+              lastCompletedDate: DateTime(2026, 1, 6),
+              totalCompletions: 30),
+        ]);
+
+        await appState.completeTask('t1');
+        await appState.undoComplete();
+
+        final task = appState.tasks.single;
+        expect(task.currentStreak, 6);
+        expect(task.completionHistory,
+            [DateTime(2026, 1, 5), DateTime(2026, 1, 6)]);
+        expect(task.totalCompletions, 30);
+      });
+
+      test('undo keeps a name changed during the undo window', () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+
+        await appState.completeTask('t1');
+        await appState.updateTask('t1', name: 'Renamed');
+        await appState.undoComplete();
+
+        expect(appState.tasks.single.name, 'Renamed');
+        expect(appState.tasks.single.isCompleted, false);
+      });
+
+      test('undo after the task was deleted clears the undo state', () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+
+        await appState.completeTask('t1');
+        await appState.deleteTask('t1');
+        await appState.undoComplete();
+
+        expect(appState.tasks, isEmpty);
+        expect(appState.lastCompletedTask, isNull);
+      });
+
+      test('completeTask ignores a task that is already completed', () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+
+        await appState.completeTask('t1');
+        await appState.completeTask('t1');
+
+        final task = appState.tasks.single;
+        expect(task.completionHistory, hasLength(1));
+        expect(task.currentStreak, 1);
+        expect(task.totalCompletions, 1);
+
+        // The undo snapshot is still the state from before the first tap.
+        await appState.undoComplete();
+        expect(appState.tasks.single.isCompleted, false);
+        expect(appState.tasks.single.completionHistory, isEmpty);
+      });
+
+      test('overlapping completeTask calls count once', () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+        mockStorage.saveGate = Completer<void>();
+
+        final first = appState.completeTask('t1');
+        final second = appState.completeTask('t1');
+        mockStorage.saveGate!.complete();
+        await Future.wait([first, second]);
+
+        final task = appState.tasks.single;
+        expect(task.completionHistory, hasLength(1));
+        expect(task.currentStreak, 1);
+        expect(mockStorage.saveTasksCalls, 1);
+      });
+
+      test('undo is available as soon as completeTask is called', () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+        mockStorage.saveGate = Completer<void>();
+
+        final done = appState.completeTask('t1');
+        expect(appState.lastCompletedTask?.id, 't1');
+
+        mockStorage.saveGate!.complete();
+        await done;
+      });
+    });
+
     group('quadrant stats', () {
       test('getQuadrantStats returns correct counts', () async {
         await appState.createBoard('Test', createTestQuadrants());
@@ -365,6 +568,69 @@ void main() {
         expect(stats['weeklyTotal'], 1);
         expect(stats['weeklyCompleted'], 0);
       });
+    });
+  });
+
+  group('undo timer', () {
+    testWidgets('undo expires after 4 seconds', (tester) async {
+      final storage = MockStorageService(now: () => DateTime(2026, 1, 7, 10))
+        ..storedTasks = [storedTask('t1')];
+      await storage.saveBoard(testBoard());
+      final state = AppState(storage, MockNotificationService(),
+          now: () => DateTime(2026, 1, 7, 10));
+      await tester.pump();
+
+      await state.completeTask('t1');
+      await tester.pump(const Duration(milliseconds: 3900));
+      expect(state.lastCompletedTask, isNotNull);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(state.lastCompletedTask, isNull);
+
+      state.dispose();
+    });
+
+    testWidgets('an earlier undo timer cannot clear a later undo',
+        (tester) async {
+      final storage = MockStorageService(now: () => DateTime(2026, 1, 7, 10))
+        ..storedTasks = [storedTask('a'), storedTask('b'), storedTask('c')];
+      await storage.saveBoard(testBoard());
+      final state = AppState(storage, MockNotificationService(),
+          now: () => DateTime(2026, 1, 7, 10));
+      await tester.pump();
+
+      // A and B are ticked while A's save is still in progress.
+      storage.saveGate = Completer<void>();
+      final a = state.completeTask('a');
+      await tester.pump(const Duration(milliseconds: 5));
+      final b = state.completeTask('b');
+      storage.saveGate!.complete();
+      storage.saveGate = null;
+      await a;
+      await b;
+
+      // C is ticked shortly before A's and B's undo windows end.
+      await tester.pump(const Duration(milliseconds: 3700));
+      await state.completeTask('c');
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(state.lastCompletedTask?.id, 'c');
+
+      await tester.pump(const Duration(seconds: 4));
+      expect(state.lastCompletedTask, isNull);
+
+      state.dispose();
+    });
+
+    testWidgets('dispose cancels the undo timer', (tester) async {
+      final storage = MockStorageService(now: () => DateTime(2026, 1, 7, 10))
+        ..storedTasks = [storedTask('t1')];
+      await storage.saveBoard(testBoard());
+      final state = AppState(storage, MockNotificationService(),
+          now: () => DateTime(2026, 1, 7, 10));
+      await tester.pump();
+
+      await state.completeTask('t1');
+      state.dispose();
+      // testWidgets fails the test if a timer is still pending here.
     });
   });
 }
