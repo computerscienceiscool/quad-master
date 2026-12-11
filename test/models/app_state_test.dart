@@ -105,6 +105,21 @@ class MockNotificationService extends NotificationService {
   final List<String> log = [];
   final List<({String taskName, int streak})> streakNotifications = [];
 
+  /// While set, scheduleAllReminders waits for it after logging the call.
+  Completer<void>? scheduleGate;
+
+  /// Thrown by scheduleAllReminders while set.
+  Object? scheduleError;
+
+  int _running = 0;
+  int maxConcurrentSchedules = 0;
+
+  /// The remaining-task counts scheduleAllReminders was called with.
+  List<int> get scheduledCounts => [
+        for (final entry in log)
+          if (entry.startsWith('schedule ')) int.parse(entry.substring(9)),
+      ];
+
   @override
   Future<void> init() async {}
 
@@ -121,6 +136,14 @@ class MockNotificationService extends NotificationService {
     List<Task> allTasks,
   ) async {
     log.add('schedule $remainingDailyTasks');
+    _running++;
+    if (_running > maxConcurrentSchedules) maxConcurrentSchedules = _running;
+    try {
+      if (scheduleGate != null) await scheduleGate!.future;
+      if (scheduleError != null) throw scheduleError!;
+    } finally {
+      _running--;
+    }
   }
 
   @override
@@ -549,6 +572,207 @@ void main() {
       });
     });
 
+    group('day rollover', () {
+      test('refreshForToday resets daily tasks from an earlier day', () async {
+        await start(board: testBoard(), tasks: [
+          storedTask('t1',
+              isCompleted: true,
+              completedAt: DateTime(2026, 1, 7, 9),
+              history: [DateTime(2026, 1, 7, 9)],
+              currentStreak: 1,
+              lastCompletedDate: DateTime(2026, 1, 7, 9)),
+        ]);
+        expect(appState.uncompletedDailyTasks, isEmpty);
+        var notified = 0;
+        appState.addListener(() => notified++);
+        mockNotifications.log.clear();
+
+        clock = DateTime(2026, 1, 8, 7);
+        await appState.refreshForToday();
+        await settle();
+
+        expect(appState.uncompletedDailyTasks.map((t) => t.id), ['t1']);
+        expect(appState.tasks.single.currentStreak, 1);
+        expect(mockStorage.storedTasks.single.isCompleted, false);
+        expect(notified, greaterThan(0));
+        expect(mockNotifications.scheduledCounts, [1]);
+      });
+
+      test('refreshForToday resets weekly tasks when a new week starts',
+          () async {
+        await start(board: testBoard(), tasks: [
+          storedTask('w1',
+              frequency: TaskFrequency.weekly,
+              isCompleted: true,
+              completedAt: DateTime(2026, 1, 7, 9),
+              history: [DateTime(2026, 1, 7, 9)],
+              currentStreak: 1,
+              lastCompletedDate: DateTime(2026, 1, 7, 9)),
+        ]);
+
+        clock = DateTime(2026, 1, 10, 23, 59);
+        await appState.refreshForToday();
+        expect(appState.tasks.single.isCompleted, true);
+
+        clock = DateTime(2026, 1, 11, 0, 1);
+        await appState.refreshForToday();
+        expect(appState.tasks.single.isCompleted, false);
+        expect(appState.weeklyTasks, hasLength(1));
+      });
+
+      test('refreshForToday clears the undo snapshot', () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+        await appState.completeTask('t1');
+        expect(appState.lastCompletedTask, isNotNull);
+
+        await appState.refreshForToday();
+
+        expect(appState.lastCompletedTask, isNull);
+      });
+
+      test('refreshForToday does not save when nothing changed', () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+        final saves = mockStorage.saveTasksCalls;
+
+        await appState.refreshForToday();
+
+        expect(mockStorage.saveTasksCalls, saves);
+      });
+
+      test('broken streaks are zeroed when tasks are loaded', () async {
+        await start(board: testBoard(), tasks: [
+          // Daily, last done 1 January: broken by 7 January.
+          storedTask('d-broken',
+              history: [DateTime(2025, 12, 31), DateTime(2026, 1, 1)],
+              currentStreak: 12,
+              lastCompletedDate: DateTime(2026, 1, 1)),
+          // Daily, last done yesterday: still alive.
+          storedTask('d-alive',
+              history: [DateTime(2026, 1, 6)],
+              currentStreak: 4,
+              lastCompletedDate: DateTime(2026, 1, 6)),
+          // Weekly, last done in the week of 21 December: broken.
+          storedTask('w-broken',
+              frequency: TaskFrequency.weekly,
+              history: [DateTime(2025, 12, 23)],
+              currentStreak: 5,
+              lastCompletedDate: DateTime(2025, 12, 23)),
+          // Weekly, last done last week (week of 28 December): alive.
+          storedTask('w-alive',
+              frequency: TaskFrequency.weekly,
+              history: [DateTime(2026, 1, 1)],
+              currentStreak: 3,
+              lastCompletedDate: DateTime(2026, 1, 1)),
+        ]);
+
+        int streakOf(String id) =>
+            appState.tasks.firstWhere((t) => t.id == id).currentStreak;
+        expect(streakOf('d-broken'), 0);
+        expect(streakOf('d-alive'), 4);
+        expect(streakOf('w-broken'), 0);
+        expect(streakOf('w-alive'), 3);
+        expect(
+          mockStorage.storedTasks.firstWhere((t) => t.id == 'd-broken')
+              .currentStreak,
+          0,
+        );
+      });
+
+      test('refreshForToday zeroes a streak that broke since the last check',
+          () async {
+        await start(board: testBoard(), tasks: [
+          storedTask('t1',
+              history: [DateTime(2026, 1, 6)],
+              currentStreak: 3,
+              lastCompletedDate: DateTime(2026, 1, 6)),
+        ]);
+        expect(appState.tasks.single.currentStreak, 3);
+
+        clock = DateTime(2026, 1, 8, 0, 0, 1);
+        await appState.refreshForToday();
+
+        expect(appState.tasks.single.currentStreak, 0);
+      });
+    });
+
+    group('reminder scheduling', () {
+      test('reminders are rescheduled when tasks are added or deleted',
+          () async {
+        await appState.createBoard('Test', createTestQuadrants());
+        await settle();
+        expect(mockNotifications.scheduledCounts.last, 0);
+
+        await appState.addTask('q1', 'One', TaskFrequency.daily);
+        await settle();
+        expect(mockNotifications.scheduledCounts.last, 1);
+
+        final templateId = appState.templates
+            .firstWhere((t) => t.frequency == TaskFrequency.daily)
+            .id;
+        await appState.addTaskFromTemplate(templateId);
+        await settle();
+        expect(mockNotifications.scheduledCounts.last, 2);
+
+        await appState.deleteTask(appState.tasks.first.id);
+        await settle();
+        expect(mockNotifications.scheduledCounts.last, 1);
+      });
+
+      test('createBoard reschedules reminders', () async {
+        mockNotifications.log.clear();
+
+        await appState.createBoard('Test', createTestQuadrants());
+        await settle();
+
+        expect(mockNotifications.scheduledCounts, isNotEmpty);
+      });
+
+      test('reschedules run one at a time and the last request wins',
+          () async {
+        await start(board: testBoard(), tasks: [
+          storedTask('t1'),
+          storedTask('t2'),
+          storedTask('t3'),
+        ]);
+        mockNotifications.log.clear();
+        final gate = mockNotifications.scheduleGate = Completer<void>();
+
+        await appState.completeTask('t1');
+        await settle();
+        await appState.completeTask('t2');
+        await appState.completeTask('t3');
+        await settle();
+        // The first reschedule is still running; the others wait.
+        expect(mockNotifications.scheduledCounts, [2]);
+
+        mockNotifications.scheduleGate = null;
+        gate.complete();
+        await settle();
+
+        // The request for t2 was overtaken by the one for t3, which ran
+        // with the counts at the time it ran.
+        expect(mockNotifications.scheduledCounts, [2, 0]);
+        expect(mockNotifications.maxConcurrentSchedules, 1);
+      });
+
+      test('a failed reschedule does not stop later ones', () async {
+        await start(board: testBoard(), tasks: [
+          storedTask('t1'),
+          storedTask('t2'),
+        ]);
+        mockNotifications.scheduleError = Exception('exact alarms denied');
+
+        await appState.completeTask('t1');
+        await settle();
+        mockNotifications.scheduleError = null;
+        mockNotifications.log.clear();
+        await appState.completeTask('t2');
+        await settle();
+
+        expect(mockNotifications.scheduledCounts, [0]);
+      });
+    });
+
     group('quadrant stats', () {
       test('getQuadrantStats returns correct counts', () async {
         await appState.createBoard('Test', createTestQuadrants());
@@ -571,7 +795,7 @@ void main() {
     });
   });
 
-  group('undo timer', () {
+  group('timers', () {
     testWidgets('undo expires after 4 seconds', (tester) async {
       final storage = MockStorageService(now: () => DateTime(2026, 1, 7, 10))
         ..storedTasks = [storedTask('t1')];
@@ -618,6 +842,83 @@ void main() {
       expect(state.lastCompletedTask, isNull);
 
       state.dispose();
+    });
+
+    testWidgets('tasks reset at local midnight and the timer re-arms',
+        (tester) async {
+      var now = DateTime(2026, 1, 7, 23);
+      final storage = MockStorageService(now: () => now)
+        ..storedTasks = [
+          storedTask('t1',
+              isCompleted: true,
+              completedAt: DateTime(2026, 1, 7, 9),
+              history: [DateTime(2026, 1, 7, 9)],
+              currentStreak: 1,
+              lastCompletedDate: DateTime(2026, 1, 7, 9)),
+        ];
+      await storage.saveBoard(testBoard());
+      final state =
+          AppState(storage, MockNotificationService(), now: () => now);
+      await tester.pump();
+      expect(state.tasks.single.isCompleted, true);
+
+      // One hour to midnight. Nothing happens a minute before it.
+      now = DateTime(2026, 1, 7, 23, 59);
+      await tester.pump(const Duration(minutes: 59));
+      expect(state.tasks.single.isCompleted, true);
+
+      now = DateTime(2026, 1, 8);
+      await tester.pump(const Duration(minutes: 1));
+      expect(state.tasks.single.isCompleted, false);
+
+      // The timer is armed again for the following midnight.
+      await state.completeTask('t1');
+      await tester.pump(const Duration(seconds: 5));
+      expect(state.tasks.single.isCompleted, true);
+      now = DateTime(2026, 1, 9);
+      await tester.pump(const Duration(hours: 24));
+      expect(state.tasks.single.isCompleted, false);
+
+      state.dispose();
+    });
+
+    testWidgets('the midnight timer uses the calendar day length',
+        (tester) async {
+      // 00:30 on 8 March 2026. With TZ=America/New_York that day has 23
+      // hours, so midnight is 22.5 hours away, not 23.5.
+      var now = DateTime(2026, 3, 8, 0, 30);
+      final untilMidnight = DateTime(2026, 3, 9).difference(now);
+      final storage = MockStorageService(now: () => now)
+        ..storedTasks = [
+          storedTask('t1',
+              isCompleted: true,
+              completedAt: DateTime(2026, 3, 8, 0, 10),
+              history: [DateTime(2026, 3, 8, 0, 10)],
+              currentStreak: 1,
+              lastCompletedDate: DateTime(2026, 3, 8, 0, 10)),
+        ];
+      await storage.saveBoard(testBoard());
+      final state =
+          AppState(storage, MockNotificationService(), now: () => now);
+      await tester.pump();
+
+      now = DateTime(2026, 3, 9);
+      await tester.pump(untilMidnight - const Duration(seconds: 1));
+      expect(state.tasks.single.isCompleted, true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(state.tasks.single.isCompleted, false);
+
+      state.dispose();
+    });
+
+    testWidgets('dispose cancels the midnight timer', (tester) async {
+      final storage = MockStorageService(now: () => DateTime(2026, 1, 7, 10));
+      final state = AppState(storage, MockNotificationService(),
+          now: () => DateTime(2026, 1, 7, 10));
+      await tester.pump();
+
+      state.dispose();
+      // testWidgets fails the test if a timer is still pending here.
     });
 
     testWidgets('dispose cancels the undo timer', (tester) async {

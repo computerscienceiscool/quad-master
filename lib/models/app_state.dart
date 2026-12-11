@@ -35,6 +35,13 @@ class AppState extends ChangeNotifier {
   // Cancellable timer for undo timeout
   Timer? _undoTimer;
 
+  // Fires at the next local midnight to start the new day
+  Timer? _midnightTimer;
+
+  // Reminder scheduling runs one request at a time (see _scheduleReminders)
+  Future<void> _reminderQueue = Future.value();
+  int _reminderRequest = 0;
+
   /// [now] supplies the current time (default: the system clock).
   AppState(
     this._storage,
@@ -49,6 +56,8 @@ class AppState extends ChangeNotifier {
     _disposed = true;
     _undoTimer?.cancel();
     _undoTimer = null;
+    _midnightTimer?.cancel();
+    _midnightTimer = null;
     super.dispose();
   }
 
@@ -75,17 +84,50 @@ class AppState extends ChangeNotifier {
     _reminderTime = await _storage.loadReminderTime();
 
     // Reset tasks if needed
-    _resetTasksIfNeeded();
+    final changed = _resetTasksIfNeeded();
+    if (changed) await _storage.saveTasks(_tasks);
 
     _isInitialized = true;
-    notifyListeners();
+    _notify();
+
+    _armMidnightTimer();
 
     // Schedule notification
     _scheduleReminders();
   }
 
-  /// Reset tasks based on daily/weekly schedule
-  void _resetTasksIfNeeded() {
+  /// Bring the state up to date with the current day: clear the undo
+  /// window, reset tasks whose day or week has ended, zero broken streaks,
+  /// save if anything changed, notify listeners and reschedule reminders.
+  /// Runs at every local midnight; also call it when the app resumes.
+  Future<void> refreshForToday() async {
+    if (_disposed || !_isInitialized) return;
+    _armMidnightTimer();
+    _clearUndo();
+
+    if (_resetTasksIfNeeded()) await _storage.saveTasks(_tasks);
+    _notify();
+
+    _scheduleReminders();
+  }
+
+  /// Arm a timer for the next local midnight that runs refreshForToday
+  void _armMidnightTimer() {
+    _midnightTimer?.cancel();
+    if (_disposed) return;
+
+    // Calendar arithmetic: a day can last 23 or 25 hours
+    final now = _now();
+    final midnight = DateTime(now.year, now.month, now.day + 1);
+    _midnightTimer = Timer(midnight.difference(now), () {
+      _midnightTimer = null;
+      refreshForToday();
+    });
+  }
+
+  /// Reset tasks whose day or week has ended, and zero streaks that are
+  /// broken. Returns whether any task changed.
+  bool _resetTasksIfNeeded() {
     final now = _now();
     bool changed = false;
 
@@ -94,11 +136,10 @@ class AppState extends ChangeNotifier {
         task.reset();
         changed = true;
       }
+      if (task.clearBrokenStreak(now)) changed = true;
     }
 
-    if (changed) {
-      _storage.saveTasks(_tasks);
-    }
+    return changed;
   }
 
   // ============ Board Management ============
@@ -115,7 +156,8 @@ class AppState extends ChangeNotifier {
     // Create default templates for each quadrant
     await _createDefaultTemplates();
     
-    notifyListeners();
+    _notify();
+    _scheduleReminders();
   }
 
   /// Create default templates for new board
@@ -211,7 +253,8 @@ class AppState extends ChangeNotifier {
 
     _tasks.add(task);
     await _storage.saveTasks(_tasks);
-    notifyListeners();
+    _notify();
+    _scheduleReminders();
   }
 
   /// Add task from template
@@ -228,7 +271,8 @@ class AppState extends ChangeNotifier {
 
     _tasks.add(task);
     await _storage.saveTasks(_tasks);
-    notifyListeners();
+    _notify();
+    _scheduleReminders();
   }
 
   /// Complete a task. A task that is already completed is left alone, so
@@ -345,7 +389,8 @@ class AppState extends ChangeNotifier {
     if (_lastCompletedTask?.id == taskId) _clearUndo();
     _tasks.removeWhere((t) => t.id == taskId);
     await _storage.saveTasks(_tasks);
-    notifyListeners();
+    _notify();
+    _scheduleReminders();
   }
 
   /// Get task statistics
@@ -441,14 +486,28 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Schedule all reminders
-  void _scheduleReminders() {
-    final remainingCount = uncompletedDailyTasks.length;
-    _notifications.scheduleAllReminders(
-      remainingCount,
-      _board?.quadrants ?? [],
-      _tasks,
-    );
+  /// Reschedule all reminders from the current tasks. Requests run one at
+  /// a time. A request still waiting when a newer one arrives is skipped,
+  /// so the last request wins, and the counts are read when it runs.
+  Future<void> _scheduleReminders() => _queueReminderWork(() =>
+      _notifications.scheduleAllReminders(
+        uncompletedDailyTasks.length,
+        List.of(_board?.quadrants ?? const <Quadrant>[]),
+        List.of(_tasks),
+      ));
+
+  /// Run [work] after earlier reminder work, unless newer work is queued
+  /// by then. Errors are logged so later work still runs.
+  Future<void> _queueReminderWork(Future<void> Function() work) {
+    final request = ++_reminderRequest;
+    return _reminderQueue = _reminderQueue.then((_) async {
+      if (request != _reminderRequest || _disposed) return;
+      try {
+        await work();
+      } catch (e) {
+        debugPrint('AppState: reminder scheduling failed: $e');
+      }
+    });
   }
 
   // ============ Weekly Summary ============
