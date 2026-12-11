@@ -7,11 +7,16 @@ class QuadrantTile extends StatelessWidget {
   final VoidCallback onTap;
   final int taskCount;
 
+  /// Corner of the tile that holds the task-count badge. Home picks a corner
+  /// away from the menu button, the add button and the centre circle.
+  final Alignment badgeAlignment;
+
   const QuadrantTile({
     super.key,
     required this.quadrant,
     required this.onTap,
     this.taskCount = 0,
+    this.badgeAlignment = Alignment.topLeft,
   });
 
   @override
@@ -35,12 +40,12 @@ class QuadrantTile extends StatelessWidget {
               ),
             ),
             
-            // Task count badge (top-right)
+            // Task count badge
             if (taskCount > 0)
-              Positioned(
-                top: 12,
-                right: 12,
+              Align(
+                alignment: badgeAlignment,
                 child: Container(
+                  margin: const EdgeInsets.all(12),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 6,

@@ -1,9 +1,15 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 class CenterCircle extends StatelessWidget {
   final VoidCallback onDailyTap;
   final VoidCallback onWeeklyTap;
   final double dailyCompletionPercentage; // 0.0 to 1.0
+
+  /// Label colour on the white Weekly half. Amber on white is about 1.6:1,
+  /// so a dark brown is used to reach well over 4.5:1.
+  static final Color weeklyLabelColor = Colors.brown.shade700;
 
   const CenterCircle({
     super.key,
@@ -14,8 +20,23 @@ class CenterCircle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size.width * 0.35;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Size from the shorter side of the space we are given (the SafeArea
+        // body on Home), so the circle stays round in short, wide windows.
+        final window = MediaQuery.sizeOf(context);
+        final width =
+            constraints.hasBoundedWidth ? constraints.maxWidth : window.width;
+        final height =
+            constraints.hasBoundedHeight ? constraints.maxHeight : window.height;
+        final size = math.min(width, height) * 0.35;
 
+        return _buildCircle(size);
+      },
+    );
+  }
+
+  Widget _buildCircle(double size) {
     return Stack(
       alignment: Alignment.center,
       children: [
@@ -56,9 +77,10 @@ class CenterCircle extends StatelessWidget {
                     onTap: onDailyTap,
                     child: Container(
                       color: Colors.black,
-                      child: Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                      child: _label(
+                        size,
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             const Text(
                               'Daily',
@@ -89,11 +111,12 @@ class CenterCircle extends StatelessWidget {
                     onTap: onWeeklyTap,
                     child: Container(
                       color: Colors.white,
-                      child: const Center(
-                        child: Text(
+                      child: _label(
+                        size,
+                        Text(
                           'Weekly',
                           style: TextStyle(
-                            color: Colors.amber,
+                            color: weeklyLabelColor,
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
                           ),
@@ -107,6 +130,22 @@ class CenterCircle extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+
+  /// Centres [content] in a half and scales it down when it would not fit.
+  /// The box is 0.52 x 0.34 of the diameter, which keeps its corners inside
+  /// the circle, so large text shrinks instead of overflowing or being clipped.
+  Widget _label(double size, Widget content) {
+    return Center(
+      child: SizedBox(
+        width: size * 0.52,
+        height: size * 0.34,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: content,
+        ),
+      ),
     );
   }
 

@@ -85,6 +85,8 @@ class _HomeScreenState extends State<HomeScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
+          // Scrolls when the keyboard leaves too little room for the pickers.
+          scrollable: true,
           title: const Text('Quick Add Task'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -101,6 +103,7 @@ class _HomeScreenState extends State<HomeScreen> {
               DropdownButtonFormField<String>(
                 // ignore: deprecated_member_use
                 value: selectedQuadrantId,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Quadrant',
                   border: OutlineInputBorder(),
@@ -119,7 +122,13 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              Text(q.name),
+                              Expanded(
+                                child: Text(
+                                  q.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                             ],
                           ),
                         ))
@@ -132,6 +141,7 @@ class _HomeScreenState extends State<HomeScreen> {
               DropdownButtonFormField<TaskFrequency>(
                 // ignore: deprecated_member_use
                 value: selectedFrequency,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Frequency',
                   border: OutlineInputBorder(),
@@ -207,7 +217,10 @@ class _HomeScreenState extends State<HomeScreen> {
       body: SafeArea(
         child: Stack(
           children: [
-            // Four quadrants in a 2x2 grid
+            // Four quadrants in a 2x2 grid. Count badges sit on the left side
+            // of each tile, at the top of the top row and the bottom of the
+            // bottom row, clear of the menu button (top right), the add
+            // button (bottom right) and the centre circle.
             Column(
               children: [
                 // Top row
@@ -219,6 +232,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: QuadrantTile(
                           quadrant: board.quadrants[0],
                           taskCount: quadrantTaskCounts[0],
+                          badgeAlignment: Alignment.topLeft,
                           onTap: () {
                             _openPillar(context, board.quadrants[0].id);
                           },
@@ -229,6 +243,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: QuadrantTile(
                           quadrant: board.quadrants[1],
                           taskCount: quadrantTaskCounts[1],
+                          badgeAlignment: Alignment.topLeft,
                           onTap: () {
                             _openPillar(context, board.quadrants[1].id);
                           },
@@ -246,6 +261,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: QuadrantTile(
                           quadrant: board.quadrants[2],
                           taskCount: quadrantTaskCounts[2],
+                          badgeAlignment: Alignment.bottomLeft,
                           onTap: () {
                             _openPillar(context, board.quadrants[2].id);
                           },
@@ -256,6 +272,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: QuadrantTile(
                           quadrant: board.quadrants[3],
                           taskCount: quadrantTaskCounts[3],
+                          badgeAlignment: Alignment.bottomLeft,
                           onTap: () {
                             _openPillar(context, board.quadrants[3].id);
                           },

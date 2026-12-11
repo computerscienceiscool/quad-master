@@ -156,11 +156,15 @@ class TaskItem extends StatelessWidget {
                                 shape: BoxShape.circle,
                               ),
                             ),
-                            Text(
-                              quadrantName!,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey[600],
+                            Flexible(
+                              child: Text(
+                                quadrantName!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey[600],
+                                ),
                               ),
                             ),
                           ],
