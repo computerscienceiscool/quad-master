@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -142,6 +144,33 @@ void main() {
       await service.init();
       expect(channels.methods.where((m) => m == 'initialize'), hasLength(1));
     });
+
+    // runApp attaches the widget tree and draws the first frame in
+    // zero-length timers, so main calls init after them. Decoding the time
+    // zone data before those run would hold up the first frame.
+    for (final (name, start) in [
+      ('init', (NotificationService s) => s.init()),
+      (
+        'a first schedule',
+        (NotificationService s) =>
+            s.scheduleAllReminders(2, _quadrants, _openDaily(2)),
+      ),
+    ]) {
+      test('$name decodes the time zone data after work already queued',
+          () async {
+        tz.timeZoneDatabase.clear();
+        bool? decodedBeforeFrame;
+        Timer.run(
+            () => decodedBeforeFrame = tz.timeZoneDatabase.isInitialized);
+
+        final done = start(createService());
+        expect(tz.timeZoneDatabase.isInitialized, isFalse);
+        await done;
+
+        expect(decodedBeforeFrame, isFalse);
+        expect(tz.timeZoneDatabase.isInitialized, isTrue);
+      });
+    }
 
     test('other methods wait for it, so it can run after the app starts',
         () async {

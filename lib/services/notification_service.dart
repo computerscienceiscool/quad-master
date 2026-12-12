@@ -102,6 +102,10 @@ class NotificationService {
     // data, which only this method loads
     if (kIsWeb || !isSupported) return false;
     try {
+      // Decoding the time zone data takes a while. Let work already queued
+      // run first: runApp attaches the app and draws the first frame in
+      // zero-length timers, and the app starts this after runApp.
+      await Future<void>.delayed(Duration.zero);
       tz_data.initializeTimeZones();
       await _updateLocalTimeZone();
 
