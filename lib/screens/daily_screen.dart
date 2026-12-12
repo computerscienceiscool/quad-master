@@ -143,12 +143,6 @@ class DailyScreen extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.check_circle_outline,
-            size: 64,
-            color: Colors.grey[400],
-          ),
-          const SizedBox(height: 16),
           const Text(
             'No daily tasks yet',
             textAlign: TextAlign.center,

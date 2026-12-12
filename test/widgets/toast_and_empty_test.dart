@@ -188,6 +188,16 @@ void main() {
         expect(find.textContaining('done'), findsNothing);
         expect(find.textContaining('Great job'), findsNothing);
         expect(find.textContaining('completed everything'), findsNothing);
+        // No icon beyond the back arrow: the empty state adds none, and in
+        // particular no "done" glyph.
+        expect(
+          find.descendant(
+            of: find.byType(weekly ? WeeklyScreen : DailyScreen),
+            matching: find.byWidgetPredicate(
+                (widget) => widget is Icon && widget.icon != Icons.arrow_back),
+          ),
+          findsNothing,
+        );
 
         await tester.tap(find.text('Back to Home'));
         await tester.pumpAndSettle();

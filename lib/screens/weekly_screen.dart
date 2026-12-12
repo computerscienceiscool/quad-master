@@ -146,12 +146,6 @@ class WeeklyScreen extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.event_available,
-            size: 64,
-            color: Colors.grey[400],
-          ),
-          const SizedBox(height: 16),
           const Text(
             'No weekly tasks yet',
             textAlign: TextAlign.center,
