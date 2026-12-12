@@ -8,6 +8,7 @@ import '../models/app_state.dart';
 import '../models/quadrant.dart';
 import '../models/task.dart';
 import '../models/task_template.dart';
+import '../utils/color_utils.dart';
 import '../widgets/task_item.dart';
 import '../widgets/add_task_field.dart';
 import '../widgets/focusable_tap_target.dart';
@@ -45,6 +46,10 @@ class _PillarScreenState extends State<PillarScreen> {
     final viewName = _currentView == TaskFrequency.daily ? 'Daily' : 'Weekly';
     final otherView = _currentView == TaskFrequency.daily ? 'Weekly' : 'Daily';
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    // The footer is darker than the header, so pick its text colour for
+    // the colour it actually paints.
+    final footerColor = Color.lerp(quadrant.color, Colors.black, 0.2)!;
+    final footerTextColor = ColorUtils.getContrastingTextColor(footerColor);
 
     final undoTask = appState.lastCompletedTask;
     final toast = undoTask == null
@@ -113,10 +118,10 @@ class _PillarScreenState extends State<PillarScreen> {
                     : TaskFrequency.daily;
               }),
               focusDecoration: BoxDecoration(
-                border: Border.all(color: quadrant.textColor, width: 2),
+                border: Border.all(color: footerTextColor, width: 2),
               ),
               child: Container(
-                color: Color.lerp(quadrant.color, Colors.black, 0.2),
+                color: footerColor,
                 padding: EdgeInsets.only(
                   bottom: MediaQuery.of(context).padding.bottom + 12,
                   top: 12,
@@ -132,7 +137,7 @@ class _PillarScreenState extends State<PillarScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: quadrant.textColor,
+                          color: footerTextColor,
                           fontSize: 16,
                           fontWeight: FontWeight.w500,
                         ),
@@ -141,7 +146,7 @@ class _PillarScreenState extends State<PillarScreen> {
                     const SizedBox(width: 8),
                     Icon(
                       Icons.swap_horiz,
-                      color: quadrant.textColor,
+                      color: footerTextColor,
                       size: 20,
                     ),
                   ],

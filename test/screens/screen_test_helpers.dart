@@ -103,7 +103,11 @@ class FakeNotificationService extends NotificationService {
   ) async {}
 
   @override
-  Future<void> showStreakNotification(String taskName, int streak) async {}
+  Future<void> showStreakNotification(
+    String taskName,
+    int streak, {
+    bool weekly = false,
+  }) async {}
 
   @override
   Future<void> cancelAll() async {}
@@ -158,9 +162,13 @@ Future<AppState> pumpScreen(
     storage ?? FakeStorageService(),
     FakeNotificationService(),
   );
+  // The provider owns the AppState, so unmounting the tree disposes it and
+  // cancels its midnight and undo timers before the test ends.
   await tester.pumpWidget(
-    ChangeNotifierProvider<AppState>.value(
-      value: appState,
+    ChangeNotifierProvider<AppState>(
+      key: UniqueKey(),
+      create: (_) => appState,
+      lazy: false,
       child: MaterialApp(home: screen),
     ),
   );

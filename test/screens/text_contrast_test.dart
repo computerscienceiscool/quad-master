@@ -113,6 +113,8 @@ void main() {
                 name: 'Task $i',
                 frequency: TaskFrequency.daily,
                 currentStreak: 2,
+                // A streak with no recent completion is cleared on load.
+                lastCompletedDate: DateTime.now(),
               ),
           ],
         ),

@@ -16,6 +16,8 @@ Task _task(
       name: id,
       frequency: frequency,
       currentStreak: streak,
+      // A streak with no recent completion is cleared on load.
+      lastCompletedDate: streak > 0 ? DateTime.now() : null,
     );
 
 const _months = [
