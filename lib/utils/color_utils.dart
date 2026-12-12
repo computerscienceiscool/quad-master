@@ -17,11 +17,17 @@ class ColorUtils {
         : math.pow((value + 0.055) / 1.055, 2.4).toDouble();
   }
 
-  /// Get contrasting text color (black or white) for a background
+  /// WCAG contrast ratio between two relative luminances (1 to 21)
+  static double _contrastRatio(double luminanceA, double luminanceB) {
+    final lighter = math.max(luminanceA, luminanceB);
+    final darker = math.min(luminanceA, luminanceB);
+    return (lighter + 0.05) / (darker + 0.05);
+  }
+
+  /// Get contrasting text color (black or white) for a background:
+  /// whichever has the higher WCAG contrast ratio against it
   static Color getContrastingTextColor(Color background) {
-    final luminance = getLuminance(background);
-    // Use white text for dark backgrounds, black for light
-    return luminance > 0.5 ? Colors.black : Colors.white;
+    return isLight(background) ? Colors.black : Colors.white;
   }
 
   /// Convert a color to a 32-bit ARGB integer for storage.
@@ -35,9 +41,11 @@ class ColorUtils {
         channel(color.b);
   }
 
-  /// Check if a color is considered "light"
+  /// Check if a color is considered "light": black text on it has a higher
+  /// contrast ratio than white text
   static bool isLight(Color color) {
-    return getLuminance(color) > 0.5;
+    final luminance = getLuminance(color);
+    return _contrastRatio(luminance, 0) > _contrastRatio(luminance, 1);
   }
 
   /// Preset color palette for quadrants

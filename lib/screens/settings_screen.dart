@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../models/app_state.dart';
+import '../models/quadrant.dart';
+import 'setup_screen.dart';
 import 'summary_screen.dart';
 import 'templates_screen.dart';
 import 'privacy_policy_screen.dart';
@@ -143,15 +145,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           const Divider(),
 
-          // Share Board
-          ListTile(
-            leading: const Icon(Icons.share),
-            title: const Text('Share Entire Board'),
-            subtitle: const Text('Export all tasks as text'),
-            onTap: () {
-              final text = appState.getShareableBoardText();
-              Share.share(text);
-            },
+          // Share Board. The Builder gives the tile its own context so the
+          // share sheet can be anchored to it, which iPad requires.
+          Builder(
+            builder: (tileContext) => ListTile(
+              leading: const Icon(Icons.share),
+              title: const Text('Share Entire Board'),
+              subtitle: const Text('Export all tasks as text'),
+              onTap: () => _shareBoard(tileContext, appState),
+            ),
           ),
 
           const Divider(),
@@ -180,8 +182,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 title: Text(quadrant.name),
                 trailing: const Icon(Icons.edit),
-                onTap: () => _editQuadrant(
-                    context, appState, quadrant.id, quadrant.name),
+                onTap: () => _editQuadrant(context, appState, quadrant),
               )),
 
           const Divider(),
@@ -322,42 +323,91 @@ class _SettingsScreenState extends State<SettingsScreen> {
     // Implementation would use storage service
   }
 
+  Future<void> _shareBoard(BuildContext tileContext, AppState appState) async {
+    final text = appState.getShareableBoardText();
+    if (text.isEmpty) return;
+
+    final box = tileContext.findRenderObject() as RenderBox?;
+    final origin =
+        box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+    final messenger = ScaffoldMessenger.of(context);
+
+    try {
+      await Share.share(text, sharePositionOrigin: origin);
+    } on Exception {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not open the share sheet')),
+      );
+    }
+  }
+
   void _editQuadrant(
     BuildContext context,
     AppState appState,
-    String quadrantId,
-    String currentName,
+    Quadrant quadrant,
   ) {
-    final controller = TextEditingController(text: currentName);
+    final controller = TextEditingController(text: quadrant.name);
+    var selectedColor = quadrant.color;
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Edit Quadrant Name'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: 'Quadrant name',
-          ),
-          textCapitalization: TextCapitalization.words,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () {
-              if (controller.text.trim().isNotEmpty) {
-                appState.updateQuadrant(quadrantId,
-                    name: controller.text.trim());
-              }
-              Navigator.pop(context);
-            },
-            child: const Text('Save'),
-          ),
-        ],
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          void save() {
+            final name = controller.text.trim();
+            appState.updateQuadrant(
+              quadrant.id,
+              name: name.isNotEmpty ? name : null,
+              color: selectedColor,
+            );
+            Navigator.pop(context);
+          }
+
+          return AlertDialog(
+            title: const Text('Edit Quadrant'),
+            scrollable: true,
+            content: SizedBox(
+              // Six swatches per row where there is room.
+              width: 324,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      hintText: 'Quadrant name',
+                    ),
+                    textCapitalization: TextCapitalization.words,
+                    onSubmitted: (_) => save(),
+                  ),
+                  const SizedBox(height: 24),
+                  const Text(
+                    'Color',
+                    style: TextStyle(fontSize: 14, color: Colors.grey),
+                  ),
+                  const SizedBox(height: 12),
+                  QuadrantColorSwatches(
+                    selected: selectedColor,
+                    onSelected: (color) =>
+                        setDialogState(() => selectedColor = color),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: save,
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
