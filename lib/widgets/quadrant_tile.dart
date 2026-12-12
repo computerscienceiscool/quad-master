@@ -1,23 +1,36 @@
 import 'package:flutter/material.dart';
 
 import '../models/quadrant.dart';
+import 'focusable_tap_target.dart';
 
 class QuadrantTile extends StatelessWidget {
   final Quadrant quadrant;
   final VoidCallback onTap;
   final int taskCount;
 
+  /// Corner of the tile that holds the task-count badge. Home picks a corner
+  /// away from the menu button, the add button and the centre circle.
+  final Alignment badgeAlignment;
+
   const QuadrantTile({
     super.key,
     required this.quadrant,
     required this.onTap,
     this.taskCount = 0,
+    this.badgeAlignment = Alignment.topLeft,
   });
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final taskWord = taskCount == 1 ? 'task' : 'tasks';
+    return FocusableTapTarget(
       onTap: onTap,
+      semanticLabel: taskCount > 0
+          ? '${quadrant.name}, $taskCount $taskWord'
+          : quadrant.name,
+      focusDecoration: BoxDecoration(
+        border: Border.all(color: quadrant.textColor, width: 3),
+      ),
       child: Container(
         color: quadrant.color,
         child: Stack(
@@ -35,12 +48,12 @@ class QuadrantTile extends StatelessWidget {
               ),
             ),
             
-            // Task count badge (top-right)
+            // Task count badge
             if (taskCount > 0)
-              Positioned(
-                top: 12,
-                right: 12,
+              Align(
+                alignment: badgeAlignment,
                 child: Container(
+                  margin: const EdgeInsets.all(12),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 6,

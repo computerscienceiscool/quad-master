@@ -23,6 +23,10 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final HomeWidgetService _widgetService = HomeWidgetService();
 
+  /// Height above the keyboard below which Quick Add scrolls its buttons
+  /// with its fields.
+  static const double _compactDialogHeight = 280;
+
   @override
   void initState() {
     super.initState();
@@ -84,97 +88,134 @@ class _HomeScreenState extends State<HomeScreen> {
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Quick Add Task'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: controller,
-                decoration: const InputDecoration(
-                  hintText: 'Task name',
-                  border: OutlineInputBorder(),
-                ),
-                autofocus: true,
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                // ignore: deprecated_member_use
-                value: selectedQuadrantId,
-                decoration: const InputDecoration(
-                  labelText: 'Quadrant',
-                  border: OutlineInputBorder(),
-                ),
-                items: board.quadrants
-                    .map((q) => DropdownMenuItem(
-                          value: q.id,
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 16,
-                                height: 16,
-                                decoration: BoxDecoration(
-                                  color: q.color,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(q.name),
-                            ],
-                          ),
-                        ))
-                    .toList(),
-                onChanged: (value) {
-                  setDialogState(() => selectedQuadrantId = value);
-                },
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<TaskFrequency>(
-                // ignore: deprecated_member_use
-                value: selectedFrequency,
-                decoration: const InputDecoration(
-                  labelText: 'Frequency',
-                  border: OutlineInputBorder(),
-                ),
-                items: const [
-                  DropdownMenuItem(
-                    value: TaskFrequency.daily,
-                    child: Text('Daily'),
-                  ),
-                  DropdownMenuItem(
-                    value: TaskFrequency.weekly,
-                    child: Text('Weekly'),
-                  ),
-                ],
-                onChanged: (value) {
-                  if (value != null) {
-                    setDialogState(() => selectedFrequency = value);
-                  }
-                },
-              ),
-            ],
-          ),
-          actions: [
+        builder: (context, setDialogState) {
+          void submit() {
+            if (controller.text.trim().isNotEmpty && selectedQuadrantId != null) {
+              appState.addTask(
+                selectedQuadrantId!,
+                controller.text.trim(),
+                selectedFrequency,
+              );
+              Navigator.pop(context);
+              _updateHomeWidget();
+            }
+          }
+
+          final buttons = <Widget>[
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: () {
-                if (controller.text.trim().isNotEmpty && selectedQuadrantId != null) {
-                  appState.addTask(
-                    selectedQuadrantId!,
-                    controller.text.trim(),
-                    selectedFrequency,
-                  );
-                  Navigator.pop(context);
-                  _updateHomeWidget();
-                }
-              },
+              onPressed: submit,
               child: const Text('Add'),
             ),
-          ],
-        ),
+          ];
+
+          // With little height left, such as a phone in landscape with the
+          // keyboard up, the dialog takes more of the height and its buttons
+          // scroll with the fields, so the pickers keep room to be used.
+          final compact = MediaQuery.sizeOf(context).height -
+                  MediaQuery.viewInsetsOf(context).bottom <
+              _compactDialogHeight;
+
+          return AlertDialog(
+            // Scrolls when the keyboard leaves too little room for the pickers.
+            scrollable: true,
+            insetPadding: compact
+                ? const EdgeInsets.symmetric(horizontal: 40, vertical: 8)
+                : null,
+            title: const Text('Quick Add Task'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: controller,
+                  decoration: const InputDecoration(
+                    hintText: 'Task name',
+                    border: OutlineInputBorder(),
+                  ),
+                  autofocus: true,
+                  // Enter adds the task, like the Add button.
+                  onSubmitted: (_) => submit(),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  // ignore: deprecated_member_use
+                  value: selectedQuadrantId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Quadrant',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: board.quadrants
+                      .map((q) => DropdownMenuItem(
+                            value: q.id,
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 16,
+                                  height: 16,
+                                  decoration: BoxDecoration(
+                                    color: q.color,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    q.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ))
+                      .toList(),
+                  onChanged: (value) {
+                    setDialogState(() => selectedQuadrantId = value);
+                  },
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<TaskFrequency>(
+                  // ignore: deprecated_member_use
+                  value: selectedFrequency,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Frequency',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: TaskFrequency.daily,
+                      child: Text('Daily'),
+                    ),
+                    DropdownMenuItem(
+                      value: TaskFrequency.weekly,
+                      child: Text('Weekly'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setDialogState(() => selectedFrequency = value);
+                    }
+                  },
+                ),
+                if (compact) ...[
+                  const SizedBox(height: 24),
+                  OverflowBar(
+                    alignment: MainAxisAlignment.end,
+                    spacing: 8,
+                    overflowAlignment: OverflowBarAlignment.end,
+                    children: buttons,
+                  ),
+                ],
+              ],
+            ),
+            actions: compact ? null : buttons,
+          );
+        },
       ),
     );
   }
@@ -207,7 +248,10 @@ class _HomeScreenState extends State<HomeScreen> {
       body: SafeArea(
         child: Stack(
           children: [
-            // Four quadrants in a 2x2 grid
+            // Four quadrants in a 2x2 grid. Count badges sit on the left side
+            // of each tile, at the top of the top row and the bottom of the
+            // bottom row, clear of the menu button (top right), the add
+            // button (bottom right) and the centre circle.
             Column(
               children: [
                 // Top row
@@ -219,6 +263,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: QuadrantTile(
                           quadrant: board.quadrants[0],
                           taskCount: quadrantTaskCounts[0],
+                          badgeAlignment: Alignment.topLeft,
                           onTap: () {
                             _openPillar(context, board.quadrants[0].id);
                           },
@@ -229,6 +274,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: QuadrantTile(
                           quadrant: board.quadrants[1],
                           taskCount: quadrantTaskCounts[1],
+                          badgeAlignment: Alignment.topLeft,
                           onTap: () {
                             _openPillar(context, board.quadrants[1].id);
                           },
@@ -246,6 +292,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: QuadrantTile(
                           quadrant: board.quadrants[2],
                           taskCount: quadrantTaskCounts[2],
+                          badgeAlignment: Alignment.bottomLeft,
                           onTap: () {
                             _openPillar(context, board.quadrants[2].id);
                           },
@@ -256,6 +303,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: QuadrantTile(
                           quadrant: board.quadrants[3],
                           taskCount: quadrantTaskCounts[3],
+                          badgeAlignment: Alignment.bottomLeft,
                           onTap: () {
                             _openPillar(context, board.quadrants[3].id);
                           },
