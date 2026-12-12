@@ -10,7 +10,6 @@ The repository has no `windows/`, `android/`, `ios/`, `web/`, `linux/` or `macos
 - Product page: gameshoutout.com/quadmaster
 - Privacy policy page: gameshoutout.com/quadmaster-privacy
 - Support page: gameshoutout.com/quadmaster-support
-
 - Application ID (2026-12-11): `com.gameshoutout.quadmaster` on every platform. iOS app group: `group.com.gameshoutout.quadmaster`. The ID is permanent once the app is published on Google Play or the App Store.
 - Kindle range (2026-12-11): Fire OS 8 and newer (Android 11, API 30). Fire OS 5 is not supported. Android minSdk stays 23 for phones.
 
