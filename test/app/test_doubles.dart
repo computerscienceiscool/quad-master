@@ -89,6 +89,7 @@ class MemoryStorageService extends StorageService {
 class RecordingNotificationService extends NotificationService {
   int initCalls = 0;
   int scheduleCalls = 0;
+  int permissionRequests = 0;
 
   /// While set, init waits for it.
   Completer<void>? initGate;
@@ -103,7 +104,10 @@ class RecordingNotificationService extends NotificationService {
   void updateSettings(Map<String, dynamic> settings) {}
 
   @override
-  Future<bool> requestPermissions() async => true;
+  Future<bool> requestPermissions() async {
+    permissionRequests++;
+    return true;
+  }
 
   @override
   Future<void> scheduleAllReminders(

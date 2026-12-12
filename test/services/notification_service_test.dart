@@ -208,6 +208,25 @@ void main() {
       channels.failMethods.add('requestNotificationsPermission');
       expect(await createService().requestPermissions(), isFalse);
     });
+
+    // Reminders scheduled before the grant may not have been taken
+    test('a grant makes the next schedule redo every reminder', () async {
+      final service = createService();
+      final tomorrow = DateTime(year, 1, 8);
+      await service.scheduleAllReminders(3, _quadrants, _openDaily(3));
+
+      channels.permissionResult = false;
+      await service.requestPermissions();
+      channels.calls.clear();
+      await service.scheduleAllReminders(3, _quadrants, _openDaily(3));
+      expect(channels.schedulesOn(tomorrow), isEmpty);
+
+      channels.permissionResult = true;
+      await service.requestPermissions();
+      channels.calls.clear();
+      await service.scheduleAllReminders(3, _quadrants, _openDaily(3));
+      expect(channels.schedulesOn(tomorrow), hasLength(3));
+    });
   });
 
   group('scheduleAllReminders', () {

@@ -178,6 +178,9 @@ class MockNotificationService extends NotificationService {
   bool permissionResult = true;
   Object? permissionError;
 
+  /// While set, requestPermissions answers with it.
+  Completer<bool>? permissionGate;
+
   @override
   void updateSettings(Map<String, dynamic> settings) {
     log.add('updateSettings');
@@ -188,6 +191,7 @@ class MockNotificationService extends NotificationService {
   Future<bool> requestPermissions() async {
     log.add('requestPermissions');
     if (permissionError != null) throw permissionError!;
+    if (permissionGate != null) return permissionGate!.future;
     return permissionResult;
   }
 
@@ -1032,6 +1036,94 @@ void main() {
 
         expect(await appState.requestNotificationPermission(), false);
       });
+
+      int requests() => mockNotifications.log
+          .where((entry) => entry == 'requestPermissions')
+          .length;
+
+      test('is not asked for at startup or when the board is created',
+          () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+        await appState.completeTask('t1');
+        await appState.createBoard('Test', createTestQuadrants());
+        await settle();
+
+        expect(requests(), 0);
+      });
+
+      test('is asked for when a task is added, once per run', () async {
+        await start(board: testBoard());
+
+        await appState.addTask('q1', 'One', TaskFrequency.daily);
+        await settle();
+        expect(requests(), 1);
+
+        await appState.addTask('q2', 'Two', TaskFrequency.weekly);
+        await appState.addTemplate('q1', 'Three', TaskFrequency.daily);
+        await appState.addTaskFromTemplate(appState.templates.last.id);
+        await settle();
+        expect(requests(), 1);
+      });
+
+      test('is asked for when a task is added from a template', () async {
+        await start(board: testBoard());
+        await appState.addTemplate('q1', 'One', TaskFrequency.daily);
+
+        await appState.addTaskFromTemplate(appState.templates.single.id);
+        await settle();
+
+        expect(requests(), 1);
+      });
+
+      test('is asked for whenever a reminder is switched on', () async {
+        await start(board: testBoard(), tasks: [storedTask('t1')]);
+
+        await appState.updateNotificationSettings({'enableMorning': false});
+        await appState.updateNotificationSettings({'morningHour': 7});
+        await settle();
+        expect(requests(), 0);
+
+        await appState.updateNotificationSettings({'enableMorning': true});
+        await settle();
+        expect(requests(), 1);
+
+        // Already on: nothing is switched on
+        await appState.updateNotificationSettings({'enableMorning': true});
+        await settle();
+        expect(requests(), 1);
+
+        // An explicit switch asks again, even after a task was added
+        await appState.addTask('q1', 'One', TaskFrequency.daily);
+        await appState.updateNotificationSettings({'enableEvening': false});
+        await appState.updateNotificationSettings({'enableEvening': true});
+        await settle();
+        expect(requests(), 3);
+      });
+
+      for (final (name, answer, schedules) in [
+        ('a grant reschedules reminders', () => Future.value(true), [1]),
+        ('a refusal leaves reminders alone', () => Future.value(false), <int>[]),
+        (
+          'a failed request leaves reminders alone',
+          () => Future<bool>.error(Exception('no activity')),
+          <int>[],
+        ),
+      ]) {
+        test(name, () async {
+          await start(board: testBoard());
+          final gate = mockNotifications.permissionGate = Completer<bool>();
+          await appState.addTask('q1', 'One', TaskFrequency.daily);
+          await settle();
+          expect(requests(), 1);
+          mockNotifications.log.clear();
+
+          gate.complete(answer());
+          await settle();
+
+          expect(mockNotifications.scheduledCounts, schedules);
+          expect(appState.tasks, hasLength(1));
+        });
+      }
     });
 
     group('deleteAllData', () {

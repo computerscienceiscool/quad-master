@@ -146,28 +146,34 @@ class NotificationService {
   }
 
   /// Ask the user for permission to show notifications. Returns whether it
-  /// was granted, and false where notifications are not supported.
+  /// was granted, and false where notifications are not supported. Once it
+  /// is granted, the next scheduleAllReminders redoes every reminder, as
+  /// ones scheduled before may not have been taken.
   Future<bool> requestPermissions() async {
     if (!isSupported) return false;
     await _ensureReady();
+    final bool granted;
     try {
       if (defaultTargetPlatform == TargetPlatform.android) {
         final android = _notifications.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
-        return await android?.requestNotificationsPermission() ?? false;
+        granted = await android?.requestNotificationsPermission() ?? false;
+      } else {
+        final ios = _notifications.resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin>();
+        granted = await ios?.requestPermissions(
+              alert: true,
+              badge: true,
+              sound: true,
+            ) ??
+            false;
       }
-      final ios = _notifications.resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin>();
-      return await ios?.requestPermissions(
-            alert: true,
-            badge: true,
-            sound: true,
-          ) ??
-          false;
     } catch (e) {
       debugPrint('NotificationService: permission request failed: $e');
       return false;
     }
+    if (granted) _upcomingKey = null;
+    return granted;
   }
 
   /// Replace the scheduled reminders. [remainingDailyTasks] is the number of

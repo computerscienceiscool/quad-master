@@ -73,6 +73,17 @@ class AppState extends ChangeNotifier {
   Future<void> _reminderQueue = Future.value();
   int _reminderRequest = 0;
 
+  // Whether adding a task has asked for notification permission since the
+  // app started (see _askForNotificationPermission)
+  bool _askedOnTaskAdded = false;
+
+  /// Settings keys that switch the reminders on and off
+  static const List<String> _reminderSwitches = [
+    'enableMorning',
+    'enableMidDay',
+    'enableEvening',
+  ];
+
   /// [now] supplies the current time (default: the system clock).
   AppState(
     this._storage,
@@ -404,6 +415,7 @@ class AppState extends ChangeNotifier {
     await _save({_StoredPart.tasks});
     _notify();
     _scheduleReminders();
+    _askOnTaskAdded();
   }
 
   /// Add task from template
@@ -422,6 +434,7 @@ class AppState extends ChangeNotifier {
     await _save({_StoredPart.tasks});
     _notify();
     _scheduleReminders();
+    _askOnTaskAdded();
   }
 
   /// Complete a task. A task that is already completed is left alone, so
@@ -667,15 +680,19 @@ class AppState extends ChangeNotifier {
   /// Change reminder settings. [settings] holds the keys to change, as in
   /// [defaultNotificationSettings]; other keys keep their values. The
   /// result is passed to the notification service, saved, and reminders
-  /// are rescheduled.
+  /// are rescheduled. Switching a reminder on asks for notification
+  /// permission.
   Future<void> updateNotificationSettings(
       Map<String, dynamic> settings) async {
+    final switchedOn = _reminderSwitches.any(
+        (key) => settings[key] == true && _notificationSettings[key] != true);
     _notificationSettings = {..._notificationSettings, ...settings};
     _notifications.updateSettings(Map.of(_notificationSettings));
 
     await _save({_StoredPart.notificationSettings});
     _notify();
     _scheduleReminders();
+    if (switchedOn) _askForNotificationPermission();
   }
 
   /// Ask the platform for permission to show notifications. Returns false
@@ -687,6 +704,27 @@ class AppState extends ChangeNotifier {
       debugPrint('AppState: notification permission request failed: $e');
       return false;
     }
+  }
+
+  /// Ask for notification permission the first time a task is added after
+  /// the app starts, when reminders become useful
+  void _askOnTaskAdded() {
+    if (_askedOnTaskAdded) return;
+    _askedOnTaskAdded = true;
+    _askForNotificationPermission();
+  }
+
+  /// Ask for notification permission without waiting for the answer, and
+  /// reschedule reminders once it is granted. iOS prompts only until the
+  /// user answers, and Android 13 and later until the user has refused
+  /// twice; after that the platform answers without a prompt. Android 12
+  /// and earlier need no permission.
+  void _askForNotificationPermission() {
+    unawaited(() async {
+      if (await requestNotificationPermission() && !_disposed) {
+        _scheduleReminders();
+      }
+    }());
   }
 
   /// Reschedule all reminders from the current tasks. Requests run one at

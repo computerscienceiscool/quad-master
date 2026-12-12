@@ -11,6 +11,7 @@ import 'package:quad_master/models/task.dart';
 import 'package:quad_master/screens/home_screen.dart';
 import 'package:quad_master/screens/pillar_screen.dart';
 import 'package:quad_master/screens/setup_screen.dart';
+import 'package:quad_master/widgets/add_task_field.dart';
 
 import 'test_doubles.dart';
 
@@ -210,6 +211,33 @@ void main() {
       expect(shareCalls, hasLength(1));
       expect(shareCalls.single.arguments['text'],
           'Health - Daily Tasks\n\nNo tasks yet\n\n- Quad Master');
+    }, variant: windows);
+  });
+
+  group('notification permission', () {
+    testWidgets('is asked for when the first task is added on a screen',
+        (tester) async {
+      final notifications = RecordingNotificationService();
+      await tester.pumpWidget(QuadMasterRoot(
+        storage: MemoryStorageService(board: testBoard()),
+        notifications: notifications,
+      ));
+      await tester.pump();
+      expect(notifications.permissionRequests, 0);
+
+      Navigator.of(tester.element(find.byType(HomeScreen)))
+          .push(MaterialPageRoute<void>(
+        builder: (_) => const PillarScreen(quadrantId: 'q1'),
+      ));
+      await tester.pumpAndSettle();
+
+      // What the add field calls when a name is entered
+      tester.widget<AddTaskField>(find.byType(AddTaskField)).onAdd('Stretch');
+      await tester.pumpAndSettle();
+
+      expect(appStateOf(tester).tasks.single.name, 'Stretch');
+      expect(notifications.permissionRequests, 1);
+      expect(tester.takeException(), isNull);
     }, variant: windows);
   });
 
