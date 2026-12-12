@@ -100,8 +100,14 @@ class FakeNotificationService extends NotificationService {
     List<Task> allTasks,
   ) async {}
 
+  // The optional [weekly] keeps this a valid override whether or not the
+  // real method takes it.
   @override
-  Future<void> showStreakNotification(String taskName, int streak) async {}
+  Future<void> showStreakNotification(
+    String taskName,
+    int streak, {
+    bool weekly = false,
+  }) async {}
 
   @override
   Future<void> cancelAll() async {}
@@ -187,6 +193,12 @@ Task sampleTask(
 
 /// Builds the app around [home] with an AppState backed by [storage] and
 /// waits for the state to finish loading.
+///
+/// The provider owns the AppState, so unmounting the tree disposes it and
+/// cancels its timers. The test binding unmounts the tree when the test body
+/// ends and only then checks for pending timers. The key is new on every
+/// call, so a second call in one test replaces the first tree and disposes
+/// its AppState instead of keeping it.
 Future<AppState> pumpApp(
   WidgetTester tester,
   Widget home, {
@@ -198,8 +210,10 @@ Future<AppState> pumpApp(
     FakeNotificationService(),
   );
   await tester.pumpWidget(
-    ChangeNotifierProvider<AppState>.value(
-      value: appState,
+    ChangeNotifierProvider<AppState>(
+      key: UniqueKey(),
+      create: (_) => appState,
+      lazy: false,
       child: MaterialApp(
         theme: ThemeData(
           useMaterial3: true,
