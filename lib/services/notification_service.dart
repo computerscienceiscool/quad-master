@@ -97,7 +97,9 @@ class NotificationService {
   Future<bool> _ensureReady() => _ready ??= _initialize();
 
   Future<bool> _initialize() async {
-    if (!isSupported) return false;
+    // kIsWeb is checked on its own so web builds leave out the time zone
+    // data, which only this method loads
+    if (kIsWeb || !isSupported) return false;
     try {
       tz_data.initializeTimeZones();
       await _updateLocalTimeZone();
