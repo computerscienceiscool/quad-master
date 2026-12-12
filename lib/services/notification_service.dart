@@ -27,11 +27,12 @@ typedef _SlotTime = ({_Slot slot, int hour, int minute});
 /// Reminders and streak notifications. Notifications work on Android and
 /// iOS only (see [isSupported]); elsewhere every method does nothing.
 ///
-/// Reminders are one-shot notifications in two sets. Today's reminders say
-/// how many daily tasks are left, and are scheduled only while some are.
-/// Reminders for the next [upcomingReminderDays] days start tomorrow, give
-/// no counts, and are scheduled whenever the board has tasks. The app
-/// reschedules both whenever its tasks change and when a new day starts.
+/// Reminders are one-shot notifications in two sets. Today's reminders are
+/// scheduled only while some task is open: they say how many daily tasks
+/// are left, or, with only weekly tasks open, give no counts. Reminders
+/// for the next [upcomingReminderDays] days start tomorrow, give no counts,
+/// and are scheduled whenever the board has tasks. The app reschedules both
+/// whenever its tasks change and when a new day starts.
 class NotificationService {
   /// [now] supplies the current time (default: the system clock).
   NotificationService({DateTime Function()? now})
@@ -166,7 +167,8 @@ class NotificationService {
   }
 
   /// Replace the scheduled reminders. [remainingDailyTasks] is the number of
-  /// daily tasks still open today, [allTasks] every task on the board.
+  /// daily tasks still open today, [allTasks] every task on the board, with
+  /// tasks whose day or week has ended already reset.
   ///
   /// Only the reminder ids are cancelled, so a streak notification on
   /// screen stays. A reminder that fails to schedule does not stop the
@@ -184,18 +186,25 @@ class NotificationService {
     final today = DateTime(now.year, now.month, now.day);
     final slots = _enabledSlots();
 
-    // Today: the slots still to come, while daily tasks remain
+    // Today: the slots still to come, while any task is open. A new day
+    // moves the upcoming reminders on by a day, so these are all that day
+    // keeps.
     for (final slot in _Slot.values) {
       await _cancel(_todayId(slot));
     }
-    if (remainingDailyTasks > 0) {
+    final weeklyOpen = allTasks.any(
+        (t) => t.frequency == TaskFrequency.weekly && !t.isCompleted);
+    if (remainingDailyTasks > 0 || weeklyOpen) {
       for (final time in slots) {
         final at = DateTime(
             now.year, now.month, now.day, time.hour, time.minute);
         if (!at.isAfter(now)) continue;
         await _schedule(
           _todayId(time.slot),
-          _todayMessage(time.slot, remainingDailyTasks, quadrants, allTasks),
+          remainingDailyTasks > 0
+              ? _todayMessage(
+                  time.slot, remainingDailyTasks, quadrants, allTasks)
+              : _upcomingMessage(time.slot),
           today,
           time,
         );

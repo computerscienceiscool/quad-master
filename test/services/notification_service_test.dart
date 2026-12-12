@@ -329,16 +329,74 @@ void main() {
           hasLength(3 * NotificationService.upcomingReminderDays));
     });
 
-    test('a board with only weekly tasks gets reminders from tomorrow',
+    test("open weekly tasks keep today's reminders, without counts",
         () async {
       final service = createService();
+      // 10:00: mid-day and evening are still to come
       await service.scheduleAllReminders(0, _quadrants, [
+        _task('a', isCompleted: true),
         _task('w', frequency: TaskFrequency.weekly),
       ]);
 
-      expect(channels.schedulesOn(clock), isEmpty);
-      expect(channels.schedulesOn(DateTime(year, 1, 8)), hasLength(3));
+      final today = channels.pendingOn(clock);
+      expect(today.map((c) => c.arguments['scheduledDateTime']), [
+        _wallClock(clock, 14, 0),
+        _wallClock(clock, 17, 0),
+      ]);
+      for (final call in today) {
+        expect(call.arguments['body'], isNot(matches(RegExp(r'\d'))));
+      }
+      expect(channels.pendingOn(DateTime(year, 1, 8)), hasLength(3));
     });
+
+    test('with every task done, today has no reminders', () async {
+      final service = createService();
+      await service.scheduleAllReminders(0, _quadrants, [
+        _task('a', isCompleted: true),
+        _task('w', frequency: TaskFrequency.weekly, isCompleted: true),
+      ]);
+
+      expect(channels.pendingOn(clock), isEmpty);
+      expect(channels.pendingOn(DateTime(year, 1, 8)), hasLength(3));
+    });
+
+    // The app reschedules when a new day starts (at midnight or on resume).
+    // That moves the upcoming reminders on by a day, so the new day keeps
+    // reminders only through today's.
+    for (final (name, remaining, tasks, counts) in [
+      (
+        'a board with only weekly tasks',
+        0,
+        [_task('w', frequency: TaskFrequency.weekly)],
+        false,
+      ),
+      ('a board with open daily tasks', 2, _openDaily(2), true),
+    ]) {
+      test('$name keeps reminders on the next day after a reschedule',
+          () async {
+        final service = createService();
+        await service.scheduleAllReminders(remaining, _quadrants, tasks);
+        final day2 = DateTime(year, 1, 8);
+        expect(channels.pendingOn(day2), hasLength(3));
+
+        clock = DateTime(year, 1, 8, 7, 0);
+        await service.scheduleAllReminders(remaining, _quadrants, tasks);
+
+        final pending = channels.pendingOn(day2);
+        expect(pending.map((c) => c.arguments['scheduledDateTime']), [
+          _wallClock(day2, 8, 0),
+          _wallClock(day2, 14, 0),
+          _wallClock(day2, 17, 0),
+        ]);
+        for (final call in pending) {
+          expect(call.arguments['body'],
+              counts ? matches(RegExp(r'\d')) : isNot(matches(RegExp(r'\d'))));
+        }
+        final last = DateTime(
+            year, 1, 8 + NotificationService.upcomingReminderDays);
+        expect(channels.pendingOn(last), hasLength(3));
+      });
+    }
 
     test('a board without tasks gets no reminders, and old ones are cancelled',
         () async {

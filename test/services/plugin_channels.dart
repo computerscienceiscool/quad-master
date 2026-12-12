@@ -10,6 +10,11 @@ class PluginChannels {
 
   final List<MethodCall> calls = [];
 
+  /// The notifications the plugin would still hold, by id: a successful
+  /// zonedSchedule replaces the one with its id, and cancel and cancelAll
+  /// remove them. Clearing [calls] leaves this alone.
+  final Map<int, MethodCall> pending = {};
+
   /// Returned by flutter_timezone, unless [timeZoneError] is set.
   String timeZone = 'America/New_York';
   Object? timeZoneError;
@@ -33,6 +38,12 @@ class PluginChannels {
         throw PlatformException(code: 'error', message: '${call.method} failed');
       }
       switch (call.method) {
+        case 'zonedSchedule':
+          pending[call.arguments['id'] as int] = call;
+        case 'cancel':
+          pending.remove(_cancelledId(call));
+        case 'cancelAll':
+          pending.clear();
         case 'initialize':
           return true;
         case 'requestNotificationsPermission':
@@ -65,18 +76,26 @@ class PluginChannels {
   List<int> get scheduledIds =>
       [for (final call in schedules) call.arguments['id'] as int];
 
-  List<int> get cancelledIds => [
-        for (final call in callsTo('cancel'))
-          (call.arguments is Map ? call.arguments['id'] : call.arguments)
-              as int,
-      ];
+  /// Android sends the id in a map, iOS on its own
+  static int _cancelledId(MethodCall call) =>
+      (call.arguments is Map ? call.arguments['id'] : call.arguments) as int;
+
+  List<int> get cancelledIds =>
+      [for (final call in callsTo('cancel')) _cancelledId(call)];
 
   /// Schedules for the local date of [date], in the order they were made
-  List<MethodCall> schedulesOn(DateTime date) {
+  List<MethodCall> schedulesOn(DateTime date) => _on(date, schedules);
+
+  /// Pending notifications for the local date of [date], by time of day
+  List<MethodCall> pendingOn(DateTime date) => _on(date, pending.values)
+    ..sort((a, b) => (a.arguments['scheduledDateTime'] as String)
+        .compareTo(b.arguments['scheduledDateTime'] as String));
+
+  static List<MethodCall> _on(DateTime date, Iterable<MethodCall> calls) {
     final prefix = '${date.year}-${date.month.toString().padLeft(2, '0')}-'
         '${date.day.toString().padLeft(2, '0')}T';
     return [
-      for (final call in schedules)
+      for (final call in calls)
         if ((call.arguments['scheduledDateTime'] as String).startsWith(prefix))
           call,
     ];
