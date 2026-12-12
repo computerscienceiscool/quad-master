@@ -1397,8 +1397,14 @@ void main() {
             '- Quad Master');
       });
 
-      test('an empty list has nothing to share', () {
-        expect(appState.getShareableText('q2', TaskFrequency.weekly), '');
+      // Share.share asserts that its text is not empty
+      test('an empty list still has text to share', () {
+        expect(appState.getShareableText('q2', TaskFrequency.weekly),
+            'Health - Weekly Tasks\n\nNo tasks yet\n\n- Quad Master');
+      });
+
+      test('an unknown quadrant has nothing to share', () {
+        expect(appState.getShareableText('gone', TaskFrequency.daily), '');
       });
 
       test('the board marks completed tasks and leaves out empty sections',

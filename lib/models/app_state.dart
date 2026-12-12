@@ -813,8 +813,9 @@ class AppState extends ChangeNotifier {
     return '$box ${t.name}$streak';
   }
 
-  /// Generate shareable text for a quadrant's tasks. Returns an empty string
-  /// when there is nothing to share.
+  /// Generate shareable text for a quadrant's tasks. A list without tasks
+  /// says so, as Share.share does not take empty text. Returns an empty
+  /// string only when the quadrant does not exist.
   String getShareableText(String quadrantId, TaskFrequency frequency) {
     final quadrant = _board?.getQuadrant(quadrantId);
     if (quadrant == null) return '';
@@ -822,11 +823,11 @@ class AppState extends ChangeNotifier {
     final tasks = _tasks
         .where((t) => t.quadrantId == quadrantId && t.frequency == frequency)
         .toList();
-    if (tasks.isEmpty) return '';
 
     final frequencyName =
         frequency == TaskFrequency.daily ? 'Daily' : 'Weekly';
-    final taskList = tasks.map(_shareLine).join('\n');
+    final taskList =
+        tasks.isEmpty ? 'No tasks yet' : tasks.map(_shareLine).join('\n');
 
     return '${quadrant.name} - $frequencyName Tasks\n\n$taskList\n\n- Quad Master';
   }

@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:quad_master/main.dart';
 import 'package:quad_master/models/app_state.dart';
 import 'package:quad_master/models/task.dart';
 import 'package:quad_master/screens/home_screen.dart';
+import 'package:quad_master/screens/pillar_screen.dart';
 import 'package:quad_master/screens/setup_screen.dart';
 
 import 'test_doubles.dart';
@@ -155,6 +157,59 @@ void main() {
 
       expect(appState.lastCompletedTask, isNull);
       expect(tester.takeException(), isNull);
+    }, variant: windows);
+  });
+
+  group('sharing', () {
+    const shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
+    late List<MethodCall> shareCalls;
+
+    setUp(() {
+      shareCalls = [];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(shareChannel, (call) async {
+        shareCalls.add(call);
+        return null;
+      });
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(shareChannel, null);
+    });
+
+    testWidgets('sharing an empty quadrant list shares its heading',
+        (tester) async {
+      await tester.pumpWidget(QuadMasterRoot(
+        storage: MemoryStorageService(board: testBoard()),
+        notifications: RecordingNotificationService(),
+      ));
+      await tester.pump();
+
+      Navigator.of(tester.element(find.byType(HomeScreen)))
+          .push(MaterialPageRoute<void>(
+        builder: (_) => const PillarScreen(quadrantId: 'q2'),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      // The menu's template row can overflow in the test font, a layout
+      // matter for the screen that sharing does not depend on
+      expect(
+          tester.takeException(),
+          anyOf(
+            isNull,
+            isA<FlutterError>()
+                .having((e) => '$e', 'description', contains('overflowed')),
+          ));
+      await tester.tap(find.text('Share list'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(shareCalls, hasLength(1));
+      expect(shareCalls.single.arguments['text'],
+          'Health - Daily Tasks\n\nNo tasks yet\n\n- Quad Master');
     }, variant: windows);
   });
 
