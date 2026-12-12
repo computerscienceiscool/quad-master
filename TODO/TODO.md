@@ -3,55 +3,22 @@
 ## Bugs
 
 ### High Priority
-049 ALL: Completed tasks only reset at cold start; an app left open or resumed past midnight keeps yesterday's completions (app_state.dart:52)
-050 ALL: No platform runner projects exist, so the app cannot be built or run on any device (see 050-platform-runners-and-identity.md)
-051 ALL: Setup screen does not scroll; Next and Create Board are unreachable with the keyboard open or on small phones (setup_screen.dart:58)
-052 ANDROID: Finishing today's daily tasks cancels every future reminder, and weekly-only boards never get one (notification_service.dart:79)
-053 ANDROID: Notification permission is never requested on Android 13+, so every notification is silently dropped (notification_service.dart:49) [unverified]
-054 ANDROID: Exact-alarm scheduling throws on Android 12+ without the permission, so no reminder is scheduled (notification_service.dart:269) [unverified]
+050 ALL: Only the Windows runner exists; Android, iOS, macOS, Linux and web runners wait on the application ID (see 050-platform-runners-and-identity.md)
 020 ALL: Reminder switches and times are never saved or passed to the scheduler: _saveNotificationSettings() is an empty stub (settings_screen.dart:320)
 021 ALL: Settings screen always shows hardcoded reminder defaults instead of the stored settings (settings_screen.dart:26)
 
 ### Medium Priority
-004 ALL: No error handling for Hive storage operations; a failed save leaves memory and disk out of step (storage_service.dart, app_state.dart)
-027 ALL: One undecodable stored record makes startup throw, leaving the app on the loading spinner forever (storage_service.dart:121)
-055 WINDOWS: Hive boxes are written loose into the user's Documents folder under generic file names (main.dart:33)
-056 WINDOWS: A failure before runApp leaves a blank window, and a second instance always fails on the Hive lock (main.dart:37)
-057 ALL: Undo rebuilds the streak from 90-day-trimmed history, cutting long streaks to about 89 days or 12 weeks (app_state.dart:257)
-058 ALL: Broken streaks are never zeroed, so summary, badges and share text keep showing dead streaks (app_state.dart:62)
-059 ALL: Weekly Summary counts today's completion flags instead of this week's history, so it reads 0 after every reset (app_state.dart:412)
 060 ALL: App shortcuts are ignored while the app is running, and 'Weekly Summary' opens Settings (main.dart:70, home_screen.dart:32)
-061 KINDLE: Quick Add dialog overflows when the keyboard opens; quadrant and frequency pickers become unreachable (home_screen.dart:87)
-062 ALL: Two of the four quadrant task-count badges are always hidden under the menu button and the centre circle (quadrant_tile.dart:40)
-063 WINDOWS: Task edit, delete and template actions need press-and-hold or drag, and nothing is keyboard reachable (task_item.dart:67)
+098 ALL: Load and save errors are recorded (AppState.loadError, lastSaveError) but never shown, so the user gets no warning and no way to reset (main.dart, home_screen.dart)
 064 ALL: Privacy policy and user guide make untrue claims: encrypted storage, a delete-all-data flow, quadrant deletion (privacy_policy_screen.dart:136)
 065 ALL: Contact addresses, website and app group id were invented; replace with the GameShoutOut identity (see 050-platform-runners-and-identity.md)
-066 IOS: Share board and share list fail on iPad because no sharePositionOrigin is passed (settings_screen.dart:153)
-067 ANDROID: Streak milestone notification is dismissed immediately by the reminder reschedule's cancelAll() (notification_service.dart:77) [unverified]
-068 ALL: Adding or deleting tasks never reschedules reminders, so new users get none until they complete a task (app_state.dart:174) [unverified]
-069 ANDROID: Repeating reminders freeze the text from scheduling time, such as 'Only 1 tasks left' (notification_service.dart:272) [unverified]
-070 ALL: Reminders are anchored to UTC and the next day is found by adding 24 hours, so they shift after DST or travel (notification_service.dart:240)
+066 IOS: Share list fails on iPad because no sharePositionOrigin is passed; Share board is fixed (pillar_screen.dart:440)
 
 ### Low Priority
-025 ALL: Overlapping reminder reschedules can leave stale reminders armed after every task is done (app_state.dart:390)
-031 ALL: Day and week arithmetic uses 24-hour Durations, breaking streaks, resets and the summary week start across DST changes (task.dart:48, summary_screen.dart:247)
-071 ALL: The undo window is wiped by any dialog, bottom sheet or popup menu, not only by changing screens (main.dart:19)
-072 ALL: UndoClearingObserver notifies during the first build, raising a framework error on every debug launch (main.dart:20)
-073 ALL: Summary averages day streaks with week streaks, streak labels are wrong for weekly tasks and for 1, and weekly milestones say 'Day Streak' (app_state.dart:416, summary_screen.dart:120)
-074 ALL: Double-tapping a checkbox completes the next task too, because completeTask is not idempotent (app_state.dart:209)
-075 ALL: Overlapping completions leave an orphaned undo timer that clears another task's undo early (app_state.dart:236)
-076 ALL: Share text shows completed tasks unchecked, shares empty lists, and uses em dashes (app_state.dart:446)
-077 ALL: Daily and Weekly screens congratulate users who have no tasks, with no way to add one (daily_screen.dart:59)
-078 ALL: Long quadrant names overflow the Quick Add dropdown and the Pillar footer (home_screen.dart:111, see also 039)
-079 ALL: Undo toast covers the add-task bar and the last rows of the Daily and Weekly lists (pillar_screen.dart:217)
-080 ANDROID: Pillar screen overflows in phone landscape with the keyboard open; the task list shrinks to zero height (pillar_screen.dart:42)
-081 ALL: Add from Template sheet and Create Template dialog do not scroll, so long lists and the keyboard hide content (pillar_screen.dart:244, templates_screen.dart:214)
-082 WINDOWS: Enter does nothing in the setup wizard and name dialogs, and Escape does not cancel the add bar (setup_screen.dart:124)
-083 ALL: White text on green, orange and cyan quadrants and the amber 'Weekly' label fall below 3:1 contrast (color_utils.dart:24, center_circle.dart:96)
-084 ALL: Centre circle is sized from window width only: labels overflow at large text sizes and it turns elliptical in short windows (center_circle.dart:17)
-085 ALL: 'Total completions' shows the 90-day-trimmed history length, contradicting the streak beside it (task_item.dart:228)
-086 IOS: First launch renders nothing until the notification permission prompt is answered (main.dart:40) [unverified]
-087 WINDOWS: Unguarded plugin calls throw unhandled exceptions on Windows and web: quick actions, notifications, home widget (main.dart:70) [unverified]
+074 ALL: Double-tapping a checkbox completes the next task too: the completed row leaves the list and the next one slides under the finger (daily_screen.dart, weekly_screen.dart, pillar_screen.dart)
+085 ALL: 'Total completions' still shows the 90-day-trimmed history length; the model now keeps Task.totalCompletions (task_item.dart:314)
+099 ALL: The midnight refresh does not update the resume check's day, so the first focus change of a new day clears a pending undo (main.dart:186)
+100 ALL: Home widget data is pushed once when HomeScreen opens, not when tasks change (home_screen.dart:44)
 
 ## Features
 
@@ -64,16 +31,13 @@
 
 ### Low Priority
 035 ALL: Add silent failure logging for home widget updates (home_widget_service.dart:44-45)
-089 ALL: Allow changing quadrant colours after setup; the state layer already supports it
 
 ## Improvements
 
 ### High Priority
-007 ALL: Add widget tests for core UI components
 
 ### Medium Priority
 036 ALL: Standardize error handling patterns across services
-091 ALL: No test covers StorageService, and the task tests assert same-day double counting and use the real clock
 
 ### Low Priority
 037 ALL: Extract magic numbers to constants (streak milestones, cleanup days, widget limits)
@@ -81,8 +45,7 @@
 039 ALL: Improve task name validation (length limits, whitespace-only, special chars)
 040 ALL: Prevent duplicate quadrant colors in setup screen
 092 ALL: analysis_options.yaml is missing, so flutter_lints never runs
-093 ALL: USER_GUIDE.md and FEATURES.md describe controls that do not exist
-094 ALL: Load the 10-year timezone database, and skip timezone setup where notifications are unsupported
+093 ALL: USER_GUIDE.md and FEATURES.md describe controls that do not exist, and say quadrant colours cannot be changed
 
 ## Platform-Specific
 
@@ -91,7 +54,8 @@
 
 ### Android
 042 ANDROID: Native WidgetProvider not implemented for home widgets
-095 ANDROID: When android/ is created it needs AGP 8.6+, core library desugaring, NDK 27 and the notification receivers in the manifest (see 050-platform-runners-and-identity.md)
+095 ANDROID: When android/ is created it needs AGP 8.6+, Kotlin 2.1, minSdk 23, core library desugaring, NDK 27, the notification receivers in the manifest, and a flutter_local_notifications upgrade (16.3.3 fails javac next to home_widget 0.9.2) (see 050-platform-runners-and-identity.md)
+097 KINDLE: home_widget 0.9.2 needs minSdk 23, which drops Fire OS 5 tablets (API 22); decide whether to support them or drop home_widget on Android
 
 ### iOS
 044 IOS: Native Widget extension not implemented (requires Swift)
@@ -102,12 +66,52 @@
 ### Kindle Fire
 
 ### Linux
-047 LINUX: App never starts on Linux or macOS: notification init throws before runApp (notification_service.dart:40)
 
 ---
 
 ## DONE
 
+✓ 049 ALL: Completed tasks only reset at cold start; an app left open or resumed past midnight keeps yesterday's completions (2026-12-11)
+✓ 051 ALL: Setup screen does not scroll; Next and Create Board are unreachable with the keyboard open or on small phones (2026-12-11)
+✓ 052 ANDROID: Finishing today's daily tasks cancels every future reminder, and weekly-only boards never get one (2026-12-11) - reminders cancel only their own ids and cover today plus the next 14 days
+✓ 053 ANDROID: Notification permission is never requested on Android 13+, so every notification is silently dropped (2026-12-11) - asked on the first task added each run and when a reminder switch turns on
+✓ 054 ANDROID: Exact-alarm scheduling throws on Android 12+ without the permission, so no reminder is scheduled (2026-12-11)
+✓ 004 ALL: No error handling for Hive storage operations; a failed save leaves memory and disk out of step (2026-12-11)
+✓ 027 ALL: One undecodable stored record makes startup throw, leaving the app on the loading spinner forever (2026-12-11)
+✓ 055 WINDOWS: Hive boxes are written loose into the user's Documents folder under generic file names (2026-12-11)
+✓ 056 WINDOWS: A failure before runApp leaves a blank window, and a second instance always fails on the Hive lock (2026-12-11)
+✓ 057 ALL: Undo rebuilds the streak from 90-day-trimmed history, cutting long streaks to about 89 days or 12 weeks (2026-12-11)
+✓ 058 ALL: Broken streaks are never zeroed, so summary, badges and share text keep showing dead streaks (2026-12-11)
+✓ 059 ALL: Weekly Summary counts today's completion flags instead of this week's history, so it reads 0 after every reset (2026-12-11)
+✓ 061 KINDLE: Quick Add dialog overflows when the keyboard opens; quadrant and frequency pickers become unreachable (2026-12-11)
+✓ 062 ALL: Two of the four quadrant task-count badges are always hidden under the menu button and the centre circle (2026-12-11)
+✓ 063 WINDOWS: Task edit, delete and template actions need press-and-hold or drag, and nothing is keyboard reachable (2026-12-11)
+✓ 067 ANDROID: Streak milestone notification is dismissed immediately by the reminder reschedule's cancelAll() (2026-12-11)
+✓ 068 ALL: Adding or deleting tasks never reschedules reminders, so new users get none until they complete a task (2026-12-11)
+✓ 069 ANDROID: Repeating reminders freeze the text from scheduling time, such as 'Only 1 tasks left' (2026-12-11)
+✓ 070 ALL: Reminders are anchored to UTC and the next day is found by adding 24 hours, so they shift after DST or travel (2026-12-11)
+✓ 025 ALL: Overlapping reminder reschedules can leave stale reminders armed after every task is done (2026-12-11)
+✓ 031 ALL: Day and week arithmetic uses 24-hour Durations, breaking streaks, resets and the summary week start across DST changes (2026-12-11)
+✓ 071 ALL: The undo window is wiped by any dialog, bottom sheet or popup menu, not only by changing screens (2026-12-11)
+✓ 072 ALL: UndoClearingObserver notifies during the first build, raising a framework error on every debug launch (2026-12-11)
+✓ 073 ALL: Summary averages day streaks with week streaks, streak labels are wrong for weekly tasks and for 1, and weekly milestones say 'Day Streak' (2026-12-11) - weekly milestones now say Week Streak
+✓ 075 ALL: Overlapping completions leave an orphaned undo timer that clears another task's undo early (2026-12-11)
+✓ 076 ALL: Share text shows completed tasks unchecked, shares empty lists, and uses em dashes (2026-12-11)
+✓ 077 ALL: Daily and Weekly screens congratulate users who have no tasks, with no way to add one (2026-12-11)
+✓ 078 ALL: Long quadrant names overflow the Quick Add dropdown and the Pillar footer (2026-12-11) - names are truncated; a length limit is left to 039
+✓ 079 ALL: Undo toast covers the add-task bar and the last rows of the Daily and Weekly lists (2026-12-11)
+✓ 080 ANDROID: Pillar screen overflows in phone landscape with the keyboard open; the task list shrinks to zero height (2026-12-11)
+✓ 081 ALL: Add from Template sheet and Create Template dialog do not scroll, so long lists and the keyboard hide content (2026-12-11)
+✓ 082 WINDOWS: Enter does nothing in the setup wizard and name dialogs, and Escape does not cancel the add bar (2026-12-11)
+✓ 083 ALL: White text on green, orange and cyan quadrants and the amber 'Weekly' label fall below 3:1 contrast (2026-12-11)
+✓ 084 ALL: Centre circle is sized from window width only: labels overflow at large text sizes and it turns elliptical in short windows (2026-12-11)
+✓ 086 IOS: First launch renders nothing until the notification permission prompt is answered (2026-12-11)
+✓ 007 ALL: Add widget tests for core UI components (2026-12-11) - screens, layout sweeps, keyboard access and contrast are covered
+✓ 087 WINDOWS: Unguarded plugin calls throw unhandled exceptions on Windows and web: quick actions, notifications, home widget (2026-12-11)
+✓ 089 ALL: Allow changing quadrant colours after setup; the state layer already supports it (2026-12-11)
+✓ 091 ALL: No test covers StorageService, and the task tests assert same-day double counting and use the real clock (2026-12-11)
+✓ 094 ALL: Skip the timezone database on web and where notifications are unsupported (keep the full database: the 10-year one's DST data ends in 2028) (2026-12-11)
+✓ 047 LINUX: App never starts on Linux or macOS: notification init throws before runApp (2026-12-11)
 ✓ 048 ALL: App did not compile on Flutter 3.27: Color.toARGB32, DropdownButtonFormField.initialValue and home_widget 0.4.1 (2026-12-11)
 ✓ 096 ALL: .gitignore lacked generated-file entries; .dart_tool, build, plugin files and local settings were tracked (2026-12-11)
 ✓ 017 ALL: Array index access without bounds check in home_screen.dart (2026-12-11) - closed, not reachable: every board has exactly 4 quadrants

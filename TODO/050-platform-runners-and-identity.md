@@ -15,6 +15,10 @@ The repository has no `windows/`, `android/`, `ios/`, `web/`, `linux/` or `macos
 - Application ID. JJ wrote `gameshoutout.com.quadmaster`. The reverse-domain form is `com.gameshoutout.quadmaster`, with the iOS app group `group.com.gameshoutout.quadmaster`. The ID is permanent once the app is published on Google Play or the App Store. Android, iOS, macOS and Linux runners all need it.
 - Windows notification identity (041): flutter_local_notifications 19.5 needs an app name, an AppUserModelID and a GUID for `WindowsInitializationSettings`.
 
+## Status (2026-12-11)
+- `windows/` was created with CompanyName "GameShoutOut", ProductName "Quad Master", the window title "Quad Master" and a single-instance guard: a second launch focuses the running window and exits. Data lives in `%APPDATA%\GameShoutOut\Quad Master`. It has not been built yet, since this machine has no Windows toolchain.
+- The other runners still wait on the application ID.
+
 ## Notes for creating the runners
 - Windows: no reverse-DNS ID is needed. The runner's `Runner.rc` CompanyName and ProductName also name the app data folder (`%APPDATA%\<CompanyName>\<ProductName>`) that path_provider returns.
 - `flutter create .` adds `test/widget_test.dart` referencing `MyApp`, which does not exist in this app; delete it.
