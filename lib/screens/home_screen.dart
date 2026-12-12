@@ -23,6 +23,10 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final HomeWidgetService _widgetService = HomeWidgetService();
 
+  /// Height above the keyboard below which Quick Add scrolls its buttons
+  /// with its fields.
+  static const double _compactDialogHeight = 280;
+
   @override
   void initState() {
     super.initState();
@@ -97,9 +101,30 @@ class _HomeScreenState extends State<HomeScreen> {
             }
           }
 
+          final buttons = <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: submit,
+              child: const Text('Add'),
+            ),
+          ];
+
+          // With little height left, such as a phone in landscape with the
+          // keyboard up, the dialog takes more of the height and its buttons
+          // scroll with the fields, so the pickers keep room to be used.
+          final compact = MediaQuery.sizeOf(context).height -
+                  MediaQuery.viewInsetsOf(context).bottom <
+              _compactDialogHeight;
+
           return AlertDialog(
             // Scrolls when the keyboard leaves too little room for the pickers.
             scrollable: true,
+            insetPadding: compact
+                ? const EdgeInsets.symmetric(horizontal: 40, vertical: 8)
+                : null,
             title: const Text('Quick Add Task'),
             content: Column(
               mainAxisSize: MainAxisSize.min,
@@ -177,18 +202,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     }
                   },
                 ),
+                if (compact) ...[
+                  const SizedBox(height: 24),
+                  OverflowBar(
+                    alignment: MainAxisAlignment.end,
+                    spacing: 8,
+                    overflowAlignment: OverflowBarAlignment.end,
+                    children: buttons,
+                  ),
+                ],
               ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: submit,
-                child: const Text('Add'),
-              ),
-            ],
+            actions: compact ? null : buttons,
           );
         },
       ),

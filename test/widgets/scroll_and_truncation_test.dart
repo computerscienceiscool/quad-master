@@ -15,21 +15,28 @@ void main() {
   setUpAll(mockPlatformChannels);
 
   group('Quick Add dialog with the keyboard open (061)', () {
-    final cases = <(Size, double, double)>[
-      (kindleLandscape, 300, 1.0),
-      (kindleLandscape, 300, 2.0),
-      (smallPhone, 260, 1.0),
-      (smallPhone, 260, 2.0),
-      (const Size(360, 640), 280, 1.0),
-      (desktop, 0, 1.0),
-      (desktop, 0, 2.0),
+    // Phones and tablets have a 24 px status bar; the desktop window has
+    // none.
+    final cases = <(Size, double, double, double)>[
+      (kindleLandscape, 300, 1.0, 24),
+      (kindleLandscape, 300, 2.0, 24),
+      (smallPhone, 260, 1.0, 24),
+      (smallPhone, 260, 2.0, 24),
+      (const Size(360, 640), 280, 1.0, 24),
+      (phoneLandscape, 200, 1.0, 24),
+      (phoneLandscape, 200, 2.0, 24),
+      (const Size(844, 390), 210, 1.0, 24),
+      (desktop, 0, 1.0, 0),
+      (desktop, 0, 2.0, 0),
+      (const Size(1280, 300), 0, 1.0, 0),
     ];
-    for (final (size, keyboard, scale) in cases) {
+    for (final (size, keyboard, scale, statusBar) in cases) {
       testWidgets(
           'scrolls and keeps both pickers usable at '
           '${describeSurface(size, scale)} with a ${keyboard.toInt()} px keyboard',
           (tester) async {
-        setSurface(tester, size, textScale: scale);
+        setSurface(tester, size,
+            textScale: scale, padding: FakeViewPadding(top: statusBar));
         final appState = await pumpApp(tester, const HomeScreen());
 
         await tester.tap(find.byType(FloatingActionButton));
@@ -62,7 +69,11 @@ void main() {
         await tester.tap(find.text('Work').last);
         await tester.pumpAndSettle();
 
-        await tester.tap(find.widgetWithText(ElevatedButton, 'Add'));
+        final add = find.widgetWithText(ElevatedButton, 'Add');
+        await tester.ensureVisible(add);
+        await tester.pumpAndSettle();
+        expect(isHitAt(tester, add), isTrue, reason: 'Add cannot be tapped');
+        await tester.tap(add);
         await tester.pumpAndSettle();
 
         final added = appState.tasks.single;
@@ -101,8 +112,17 @@ void main() {
           expect(text.overflow, TextOverflow.ellipsis);
 
           // The open menu must not overflow either.
-          await tester.tap(find.byType(DropdownButtonFormField<String>));
+          final picker = find.byType(DropdownButtonFormField<String>);
+          final secondName = find.text('Health and Fitness Goals');
+          final closedCount = secondName.evaluate().length;
+          await tester.ensureVisible(picker);
           await tester.pumpAndSettle();
+          expect(isHitAt(tester, picker), isTrue,
+              reason: 'Quadrant picker cannot be tapped');
+          await tester.tap(picker);
+          await tester.pumpAndSettle();
+          expect(secondName.evaluate().length, greaterThan(closedCount),
+              reason: 'the Quadrant menu did not open');
           expect(tester.takeException(), isNull);
         });
 
