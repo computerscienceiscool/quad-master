@@ -32,6 +32,26 @@ bool focusIsIn(Finder finder) {
   return found;
 }
 
+/// True when the primary focus is an ancestor of [finder], such as the
+/// menu item that holds a label.
+bool focusHas(Finder finder) {
+  final focused = FocusManager.instance.primaryFocus?.context;
+  if (focused == null) return false;
+  final targets = finder.evaluate().toSet();
+  var found = false;
+  void visit(Element element) {
+    if (found) return;
+    if (targets.contains(element)) {
+      found = true;
+    } else {
+      element.visitChildren(visit);
+    }
+  }
+
+  (focused as Element).visitChildren(visit);
+  return found;
+}
+
 /// Presses Tab until [finder] holds focus. Fails after [limit] presses.
 Future<void> tabTo(WidgetTester tester, Finder finder, {int limit = 30}) async {
   for (var i = 0; i < limit; i++) {
@@ -393,6 +413,58 @@ void main() {
       expect(find.text('Delete Task?'), findsNothing);
       expect(appState.tasks.map((t) => t.name), isNot(contains('Read')));
     });
+
+    for (final (key, name) in [
+      (LogicalKeyboardKey.enter, 'Enter'),
+      (LogicalKeyboardKey.space, 'Space'),
+    ]) {
+      testWidgets(
+          'Delete Task ignores the held $name that chose Delete '
+          'in the options menu', (tester) async {
+        setSurface(tester, desktop);
+        final appState = await pumpApp(tester, const PillarScreen(quadrantId: 'q1'),
+            storage: pillarStorage(), platform: TargetPlatform.windows);
+
+        await tabTo(tester, checkboxOf('Read'));
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+        await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+        await tester.pumpAndSettle();
+        expect(find.text('Edit'), findsOneWidget);
+
+        // Arrow down to Delete, the last item. The menu itself holds every
+        // label, so an item has focus once only Delete is inside it.
+        bool onDelete() =>
+            focusHas(find.text('Delete')) && !focusHas(find.text('Edit'));
+        for (var i = 0; i < 5 && !onDelete(); i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+        }
+        expect(onDelete(), isTrue);
+
+        // The press picks Delete; holding the key sends repeats once the
+        // confirmation is up.
+        await tester.sendKeyDownEvent(key);
+        await tester.pumpAndSettle();
+        expect(find.text('Delete Task?'), findsOneWidget);
+        for (var i = 0; i < 5; i++) {
+          await tester.sendKeyRepeatEvent(key);
+          await tester.pump(const Duration(milliseconds: 33));
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('Delete Task?'), findsOneWidget,
+            reason: 'a held key confirmed the delete');
+        expect(appState.tasks.map((t) => t.name), contains('Read'));
+        await tester.sendKeyUpEvent(key);
+        await tester.pump();
+
+        // A new press still confirms.
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(find.text('Delete Task?'), findsNothing);
+        expect(appState.tasks.map((t) => t.name), isNot(contains('Read')));
+      });
+    }
 
     for (final screen in [const DailyScreen(), const WeeklyScreen()]) {
       testWidgets('Edit Task on ${screen.runtimeType}', (tester) async {
