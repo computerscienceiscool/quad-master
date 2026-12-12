@@ -3,7 +3,7 @@
 ## Bugs
 
 ### High Priority
-050 ALL: Only the Windows runner exists; Android, iOS, macOS, Linux and web runners wait on the application ID (see 050-platform-runners-and-identity.md)
+050 ALL: Only the Windows runner exists; create the Android, iOS, macOS, Linux and web runners with the application ID com.gameshoutout.quadmaster (see 050-platform-runners-and-identity.md)
 020 ALL: Reminder switches and times are never saved or passed to the scheduler: _saveNotificationSettings() is an empty stub (settings_screen.dart:320)
 021 ALL: Settings screen always shows hardcoded reminder defaults instead of the stored settings (settings_screen.dart:26)
 
@@ -11,7 +11,7 @@
 060 ALL: App shortcuts are ignored while the app is running, and 'Weekly Summary' opens Settings (main.dart:70, home_screen.dart:32)
 098 ALL: Load and save errors are recorded (AppState.loadError, lastSaveError) but never shown, so the user gets no warning and no way to reset (main.dart, home_screen.dart)
 064 ALL: Privacy policy and user guide make untrue claims: encrypted storage, a delete-all-data flow, quadrant deletion (privacy_policy_screen.dart:136)
-065 ALL: Contact addresses, website and app group id were invented; replace with the GameShoutOut identity (see 050-platform-runners-and-identity.md)
+065 ALL: Contact addresses, website and app group id were invented; replace with the GameShoutOut identity and group.com.gameshoutout.quadmaster (see 050-platform-runners-and-identity.md)
 066 IOS: Share list fails on iPad because no sharePositionOrigin is passed; Share board is fixed (pillar_screen.dart:440)
 
 ### Low Priority
@@ -55,7 +55,6 @@
 ### Android
 042 ANDROID: Native WidgetProvider not implemented for home widgets
 095 ANDROID: When android/ is created it needs AGP 8.6+, Kotlin 2.1, minSdk 23, core library desugaring, NDK 27, the notification receivers in the manifest, and a flutter_local_notifications upgrade (16.3.3 fails javac next to home_widget 0.9.2) (see 050-platform-runners-and-identity.md)
-097 KINDLE: home_widget 0.9.2 needs minSdk 23, which drops Fire OS 5 tablets (API 22); decide whether to support them or drop home_widget on Android
 
 ### iOS
 044 IOS: Native Widget extension not implemented (requires Swift)
@@ -71,6 +70,7 @@
 
 ## DONE
 
+✓ 097 KINDLE: home_widget 0.9.2 needs minSdk 23, which drops Fire OS 5 tablets (API 22) (2026-12-11) - JJ decided: support Fire OS 8 and newer (Android 11, API 30); Fire OS 5 is not supported, minSdk stays 23 for phones
 ✓ 049 ALL: Completed tasks only reset at cold start; an app left open or resumed past midnight keeps yesterday's completions (2026-12-11)
 ✓ 051 ALL: Setup screen does not scroll; Next and Create Board are unreachable with the keyboard open or on small phones (2026-12-11)
 ✓ 052 ANDROID: Finishing today's daily tasks cancels every future reminder, and weekly-only boards never get one (2026-12-11) - reminders cancel only their own ids and cover today plus the next 14 days
