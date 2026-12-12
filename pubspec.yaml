@@ -17,6 +17,7 @@ dependencies:
   share_plus: ^7.2.1
   uuid: ^4.2.1
   timezone: ^0.9.2
+  flutter_timezone: ^3.0.1
   
   # New dependencies for enhancements
   flutter_slidable: ^3.0.0        # Swipe actions
