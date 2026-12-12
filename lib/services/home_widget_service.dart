@@ -1,16 +1,29 @@
-import 'package:home_widget/home_widget.dart';
 import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:home_widget/home_widget.dart';
+
 import '../models/task.dart';
 
+/// Home screen widget data. Home screen widgets exist on Android and iOS
+/// only (see [isSupported]); elsewhere every method does nothing.
 class HomeWidgetService {
   static const String widgetName = 'QuadMasterWidget';
-  
-  /// Update home screen widget with current task data
+
+  /// Whether home screen widgets work on this platform: Android and iOS,
+  /// not web
+  static bool get isSupported =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  /// Update home screen widget with current task data. Never throws.
   Future<void> updateWidget({
     required List<Task> allTasks,
     required int completedCount,
     required int totalCount,
   }) async {
+    if (!isSupported) return;
     try {
       // Get uncompleted daily tasks
       final dailyTasks = allTasks
@@ -29,7 +42,7 @@ class HomeWidgetService {
       await HomeWidget.saveWidgetData<int>('total_count', totalCount);
       await HomeWidget.saveWidgetData<String>('task_list', jsonEncode(taskList));
       await HomeWidget.saveWidgetData<int>('remaining_count', totalCount - completedCount);
-      
+
       // Calculate completion percentage
       final percentage = totalCount > 0 ? (completedCount / totalCount * 100).round() : 0;
       await HomeWidget.saveWidgetData<int>('completion_percentage', percentage);
@@ -40,25 +53,36 @@ class HomeWidgetService {
         iOSName: widgetName,
         androidName: widgetName,
       );
-    } catch (_) {
-      // Silently fail - widget updates are non-critical
+    } catch (e) {
+      // Widget updates are non-critical
+      debugPrint('HomeWidgetService: could not update widget: $e');
     }
   }
 
-  /// Initialize widget (call on app start)
+  /// Initialize widget (call on app start). Never throws.
   Future<void> initialize() async {
+    if (!isSupported) return;
+
     try {
-      // Register callback for widget interactions
-      HomeWidget.setAppGroupId('group.com.quadmaster.app');
-      
+      await HomeWidget.setAppGroupId('group.com.quadmaster.app');
+    } catch (e) {
+      // Widget initialization is non-critical
+      debugPrint('HomeWidgetService: could not set app group: $e');
+    }
+
+    try {
       // Handle widget taps (opens app)
-      HomeWidget.widgetClicked.listen((uri) {
-        if (uri != null) {
-          _handleWidgetClick(uri);
-        }
-      });
-    } catch (_) {
-      // Silently fail - widget initialization is non-critical
+      HomeWidget.widgetClicked.listen(
+        (uri) {
+          if (uri != null) {
+            _handleWidgetClick(uri);
+          }
+        },
+        onError: (Object e) =>
+            debugPrint('HomeWidgetService: widget click failed: $e'),
+      );
+    } catch (e) {
+      debugPrint('HomeWidgetService: could not listen for clicks: $e');
     }
   }
 
@@ -67,16 +91,18 @@ class HomeWidgetService {
     // e.g., '/daily', '/weekly', '/add_task'
   }
 
-  /// Request widget update permission (iOS 14+)
+  /// Request widget update permission (iOS 14+). Never throws.
   Future<void> requestPermission() async {
+    if (!isSupported) return;
     try {
       // Note: Actual permission handling depends on platform
       await HomeWidget.updateWidget(
         name: widgetName,
         iOSName: widgetName,
       );
-    } catch (_) {
-      // Silently fail - permission request is non-critical
+    } catch (e) {
+      // Permission request is non-critical
+      debugPrint('HomeWidgetService: could not request permission: $e');
     }
   }
 }
