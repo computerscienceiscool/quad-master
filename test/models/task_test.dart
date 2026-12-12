@@ -2,9 +2,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quad_master/models/task.dart';
 
 // All dates are local times passed in explicitly, so results do not depend
-// on when the suite runs. Run this file with TZ=America/New_York as well:
-// 8 March 2026 (23 hours) and 1 November 2026 (25 hours) are daylight saving
-// changes there, so the 'daylight saving' groups then cover them.
+// on when the suite runs. Day and week arithmetic only goes wrong next to a
+// daylight saving change, when a day lasts 23 or 25 hours, and Dart takes
+// local time from the host. The daylight saving groups therefore skip, with
+// the reason, where the host zone has no such change. To run them there
+// (Linux and macOS): TZ=America/New_York flutter test test/models/task_test.dart
+
+/// Local dates in [year] during which the host time zone changes its UTC
+/// offset, that is, its daylight saving changes. Empty for a zone without
+/// them, such as UTC.
+List<DateTime> offsetChanges(int year) => [
+      for (var day = DateTime(year);
+          day.year == year;
+          day = DateTime(day.year, day.month, day.day + 1))
+        if (day.timeZoneOffset !=
+            DateTime(day.year, day.month, day.day + 1).timeZoneOffset)
+          day,
+    ];
+
+/// Why a daylight saving group is skipped in this host zone
+const String noDaylightSavingReason =
+    'The host time zone has no daylight saving change on these dates. Run '
+    'with one that has (Linux and macOS): '
+    'TZ=America/New_York flutter test test/models/task_test.dart';
 
 Task dailyTask({
   bool isCompleted = false,
@@ -361,6 +381,14 @@ void main() {
       });
     });
 
+    // US zones change their clocks on 8 March (a 23-hour day) and
+    // 1 November 2026 (a 25-hour day). The group after this one covers the
+    // changes of any host zone.
+    final usChanges =
+        DateTime(2026, 3, 9).difference(DateTime(2026, 3, 8)).inHours == 23 &&
+            DateTime(2026, 11, 2).difference(DateTime(2026, 11, 1)).inHours ==
+                25;
+
     group('daylight saving', () {
       test('weekly task done just after midnight on a Monday does not reset '
           'the same week', () {
@@ -452,6 +480,127 @@ void main() {
         expect(task.isStreakAlive(DateTime(2026, 3, 9, 23, 59)), true);
         expect(task.isStreakAlive(DateTime(2026, 3, 10)), false);
       });
+    }, skip: usChanges ? false : noDaylightSavingReason);
+
+    group('daylight saving changes of the host time zone', () {
+      final changes = offsetChanges(2026);
+      final skip = changes.isEmpty ? noDaylightSavingReason : false;
+
+      // Every day from a week before each change to a week after
+      final days = [
+        for (final change in changes)
+          for (var offset = -7; offset <= 7; offset++)
+            DateTime(change.year, change.month, change.day + offset),
+      ];
+      const times = [(0, 30), (12, 0), (23, 30)];
+
+      /// [time] on the calendar day [addDays] after [day]
+      DateTime at(DateTime day, (int, int) time, [int addDays = 0]) =>
+          DateTime(day.year, day.month, day.day + addDays, time.$1, time.$2);
+
+      test('a week starts on the Sunday of its calendar week', () {
+        for (final day in days) {
+          final sunday = DateTime(day.year, day.month, day.day - day.weekday % 7);
+          for (final time in times) {
+            final now = at(day, time);
+            expect(Task.startOfWeek(now), sunday, reason: '$now');
+          }
+        }
+      }, skip: skip);
+
+      test('a daily streak continues from the day before', () {
+        for (final day in days) {
+          for (final before in times) {
+            for (final time in times) {
+              final last = at(day, before, -1);
+              final task = dailyTask(
+                history: [last],
+                currentStreak: 1,
+                lastCompletedDate: last,
+              );
+              task.complete(now: at(day, time));
+              expect(task.currentStreak, 2, reason: '$last, ${at(day, time)}');
+            }
+          }
+        }
+      }, skip: skip);
+
+      test('a daily streak lives until the end of the next day', () {
+        for (final day in days) {
+          final task = dailyTask(
+            currentStreak: 3,
+            lastCompletedDate: at(day, (12, 0)),
+          );
+          expect(task.isStreakAlive(at(day, (23, 30), 1)), true,
+              reason: '$day');
+          expect(task.isStreakAlive(at(day, (0, 30), 2)), false,
+              reason: '$day');
+        }
+      }, skip: skip);
+
+      test('undo works the daily streak out again from history', () {
+        for (final day in days) {
+          final task =
+              completedTask(TaskFrequency.daily, consecutiveDays(day, 4), 4);
+          task.uncomplete(now: at(day, (23, 30)));
+          expect(task.currentStreak, 3, reason: '$day');
+        }
+      }, skip: skip);
+
+      test('a weekly task resets on the next Sunday and not before', () {
+        for (final day in days) {
+          final sunday = day.day - day.weekday % 7;
+          for (final time in times) {
+            final task = weeklyTask(
+              isCompleted: true,
+              completedAt: at(day, time),
+            );
+            final saturday =
+                DateTime(day.year, day.month, sunday + 6, 23, 30);
+            final nextSunday =
+                DateTime(day.year, day.month, sunday + 7, 0, 30);
+            expect(task.shouldReset(saturday), false, reason: '$day $time');
+            expect(task.shouldReset(nextSunday), true, reason: '$day $time');
+          }
+        }
+      }, skip: skip);
+
+      test('a weekly streak continues from the week before', () {
+        for (final day in days) {
+          for (final time in times) {
+            final last = at(day, time, -7);
+            final task = weeklyTask(
+              history: [last],
+              currentStreak: 1,
+              lastCompletedDate: last,
+            );
+            task.complete(now: at(day, time));
+            expect(task.currentStreak, 2, reason: '$last');
+          }
+        }
+      }, skip: skip);
+
+      test('history keeps the whole of the 90th day back', () {
+        // Now near a change, and 90 days after one, so the change falls
+        // inside the kept days or next to their first day
+        final nows = [
+          for (final day in days) ...[
+            at(day, (12, 0)),
+            at(day, (12, 0), Task.historyDays),
+          ],
+        ];
+        for (final now in nows) {
+          final firstKept = DateTime(
+              now.year, now.month, now.day - Task.historyDays, 0, 30);
+          final lastDropped = DateTime(
+              now.year, now.month, now.day - Task.historyDays - 1, 23, 30);
+          final task = dailyTask(history: [lastDropped, firstKept]);
+
+          task.cleanupOldHistory(now: now);
+
+          expect(task.completionHistory, [firstKept], reason: '$now');
+        }
+      }, skip: skip);
     });
 
     group('uncomplete', () {
