@@ -5,21 +5,11 @@ import 'package:quad_master/models/task.dart';
 import 'package:quad_master/models/task_template.dart';
 import 'package:quad_master/screens/home_screen.dart';
 import 'package:quad_master/screens/pillar_screen.dart';
+import 'package:quad_master/widgets/undo_toast.dart';
 
 import 'test_harness.dart';
 
 const longName = 'Career and Professional Growth Goals 2027'; // 41 characters
-
-/// Vertical scrollables, in tree order. The topmost route's comes last.
-Finder verticalScrollables() => find.byWidgetPredicate((widget) =>
-    widget is Scrollable &&
-    axisDirectionToAxis(widget.axisDirection) == Axis.vertical);
-
-bool isHitAt(WidgetTester tester, Finder finder) {
-  final target = tester.renderObject(finder);
-  final center = tester.getCenter(finder);
-  return tester.hitTestOnBinding(center).path.any((e) => e.target == target);
-}
 
 void main() {
   setUpAll(mockPlatformChannels);
@@ -192,6 +182,154 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  });
+
+  // The undo toast and the keyboard change the height left for the header
+  // and list. Crossing the point where the header starts to scroll must not
+  // rebuild the list or the header from scratch.
+  group('Pillar keeps its list and header when the space changes (080)', () {
+    FakeStorageService storageWith(int count) => FakeStorageService(
+          board: sampleBoard(),
+          tasks: [for (var i = 0; i < count; i++) sampleTask('$i', 'q1')],
+          templates: [
+            TaskTemplate(
+              id: 'tpl',
+              name: 'Drink water',
+              quadrantId: 'q1',
+              frequency: TaskFrequency.daily,
+            ),
+          ],
+        );
+
+    for (final size in [phoneLandscape, const Size(844, 390), const Size(1280, 320)]) {
+      testWidgets(
+          'the toast showing and clearing keeps the scroll position at '
+          '${describeSurface(size, 1.0)}', (tester) async {
+        setSurface(tester, size, padding: const FakeViewPadding(top: 24));
+        final appState = await pumpApp(
+          tester,
+          const PillarScreen(quadrantId: 'q1'),
+          storage: storageWith(14),
+        );
+
+        final list = tester.state<ScrollableState>(verticalScrollables().first);
+        await tester.drag(verticalScrollables().first, const Offset(0, -120));
+        await tester.pumpAndSettle();
+        final offset = list.position.pixels;
+        expect(offset, greaterThan(0));
+        // A row near the top, which stays in view when the toast takes
+        // height from the bottom.
+        final row = find.text('Task 2');
+        final rowTop = tester.getTopLeft(row).dy;
+
+        // Complete a task below the visible rows, so none of them move.
+        await appState.completeTask('13');
+        await tester.pump();
+        expect(find.byType(UndoToast), findsOneWidget);
+        expect(tester.state<ScrollableState>(verticalScrollables().first),
+            same(list),
+            reason: 'the toast rebuilt the list');
+        expect(list.position.pixels, offset);
+        expect(tester.getTopLeft(row).dy, moreOrLessEquals(rowTop));
+
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(find.byType(UndoToast), findsNothing);
+        expect(tester.state<ScrollableState>(verticalScrollables().first),
+            same(list),
+            reason: 'the toast clearing rebuilt the list');
+        expect(tester.getTopLeft(row).dy, moreOrLessEquals(rowTop));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('Edit from the options sheet works after the toast clears',
+        (tester) async {
+      setSurface(tester, phoneLandscape, padding: const FakeViewPadding(top: 24));
+      final appState = await pumpApp(
+        tester,
+        const PillarScreen(quadrantId: 'q1'),
+        storage: storageWith(6),
+      );
+
+      await appState.completeTask('0');
+      await tester.pump();
+      await tester.longPress(find.text('Task 1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit'), findsOneWidget);
+
+      // The toast times out while the sheet is open.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.byType(UndoToast), findsNothing);
+
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Edit Task'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, 'Task one');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(appState.tasks.firstWhere((t) => t.id == '1').name, 'Task one');
+    });
+
+    testWidgets('Edit from the options sheet works after the keyboard closes',
+        (tester) async {
+      setSurface(tester, phoneLandscape, padding: const FakeViewPadding(top: 24));
+      await pumpApp(
+        tester,
+        const PillarScreen(quadrantId: 'q1'),
+        storage: storageWith(6),
+      );
+
+      await tester.tap(find.text('add new'));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Task 1'), 40,
+          scrollable: verticalScrollables().first);
+      await tester.pumpAndSettle();
+
+      await tester.longPress(find.text('Task 1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit'), findsOneWidget);
+
+      // The sheet takes focus from the field, so the keyboard closes.
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Edit Task'), findsOneWidget);
+    });
+
+    testWidgets('the header menu works after the toast clears', (tester) async {
+      setSurface(tester, phoneLandscape, padding: const FakeViewPadding(top: 24));
+      final appState = await pumpApp(
+        tester,
+        const PillarScreen(quadrantId: 'q1'),
+        storage: storageWith(6),
+      );
+
+      await appState.completeTask('0');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.byType(UndoToast), findsNothing);
+
+      await tester.tap(find.text('Add from template').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Add from Template'), findsOneWidget,
+          reason: 'the menu choice was lost');
+      await tester.tap(find.text('Drink water'));
+      await tester.pumpAndSettle();
+      expect(appState.tasks.map((t) => t.name), contains('Drink water'));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('Add from Template sheet (081)', () {

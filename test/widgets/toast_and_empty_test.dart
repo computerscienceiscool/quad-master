@@ -11,10 +11,6 @@ import 'package:quad_master/widgets/undo_toast.dart';
 
 import 'test_harness.dart';
 
-Finder verticalScrollables() => find.byWidgetPredicate((widget) =>
-    widget is Scrollable &&
-    axisDirectionToAxis(widget.axisDirection) == Axis.vertical);
-
 /// Scrolls the task list to its end and returns the last row's rect.
 Future<Rect> lastRowAfterScrolling(WidgetTester tester, String lastName) async {
   await tester.scrollUntilVisible(find.text(lastName), 80,
@@ -110,6 +106,64 @@ void main() {
           expect(tester.takeException(), isNull);
         });
       }
+    }
+  });
+
+  group('undo toast with the keyboard open (079, 080)', () {
+    final cases = <(Size, double, double)>[
+      (phoneLandscape, 200, 1.0),
+      (const Size(844, 390), 210, 1.0),
+      (smallPhone, 260, 1.0),
+      (kindleLandscape, 300, 1.0),
+      (kindleLandscape, 300, 2.0),
+    ];
+
+    for (final (size, keyboard, scale) in cases) {
+      testWidgets(
+          'Pillar: sits just above the add bar without shrinking the list at '
+          '${describeSurface(size, scale)} with a ${keyboard.toInt()} px keyboard',
+          (tester) async {
+        setSurface(tester, size,
+            textScale: scale, padding: const FakeViewPadding(top: 24));
+        final storage = FakeStorageService(
+          board: sampleBoard(),
+          tasks: [for (var i = 0; i < 6; i++) sampleTask('$i', 'q1')],
+        );
+        final appState = await pumpApp(
+          tester,
+          const PillarScreen(quadrantId: 'q1'),
+          storage: storage,
+        );
+
+        await tester.tap(find.text('add new'));
+        await tester.pumpAndSettle();
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        await tester.pumpAndSettle();
+        final listBefore = tester.getRect(verticalScrollables().first);
+
+        await appState.completeTask('0');
+        await tester.pump();
+        final toast = tester.getRect(find.byType(UndoToast));
+        final bar = tester.getRect(find.byType(AddTaskField));
+        final list = tester.getRect(verticalScrollables().first);
+        expect(list.height, moreOrLessEquals(listBefore.height),
+            reason: 'the toast shrank the list from $listBefore to $list');
+        expect(toast.overlaps(bar), isFalse, reason: 'toast $toast covers bar $bar');
+        expect(bar.top - toast.bottom, inInclusiveRange(0, 16),
+            reason: 'toast $toast is not just above the bar $bar');
+
+        // The field being typed into stays above the keyboard, and Undo
+        // can be reached.
+        expect(tester.getRect(find.byType(TextField)).bottom,
+            lessThanOrEqualTo(size.height - keyboard));
+        expect(isHitAt(tester, find.text('UNDO')), isTrue);
+        await tester.tap(find.text('UNDO'));
+        await tester.pump();
+        expect(appState.tasks.firstWhere((t) => t.id == '0').isCompleted, isFalse);
+
+        await tester.pump(const Duration(seconds: 5));
+        expect(tester.takeException(), isNull);
+      });
     }
   });
 

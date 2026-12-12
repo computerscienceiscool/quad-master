@@ -229,6 +229,18 @@ Future<AppState> pumpApp(
   return appState;
 }
 
+/// Vertical scrollables, in tree order. The topmost route's comes last.
+Finder verticalScrollables() => find.byWidgetPredicate((widget) =>
+    widget is Scrollable &&
+    axisDirectionToAxis(widget.axisDirection) == Axis.vertical);
+
+/// True when a tap at the centre of [finder] reaches it.
+bool isHitAt(WidgetTester tester, Finder finder) {
+  final target = tester.renderObject(finder);
+  final center = tester.getCenter(finder);
+  return tester.hitTestOnBinding(center).path.any((e) => e.target == target);
+}
+
 /// True when [inner] lies fully inside the circle of [circle]'s bounds.
 bool rectInsideCircle(Rect inner, Rect circle, {double tolerance = 0.5}) {
   final center = circle.center;
